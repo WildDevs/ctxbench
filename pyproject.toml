@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctxbench"
+version = "1.0.0"
+description = "Context-window performance benchmark for local LLM inference (1K to 1M tokens)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Wild Devs" }]
+keywords = [
+    "llm",
+    "benchmark",
+    "context-window",
+    "inference",
+    "performance",
+    "ttft",
+    "llama.cpp",
+    "vllm",
+    "ollama",
+    "strata",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Benchmark",
+]
+dependencies = [
+    "numpy>=1.24",
+    "matplotlib>=3.7",
+    "requests>=2.28",
+    "PyYAML>=6.0",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.5"]
+
+[project.scripts]
+ctxbench = "ctxbench.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/WildDevs/ctxbench"
+Source = "https://github.com/WildDevs/ctxbench"
+Issues = "https://github.com/WildDevs/ctxbench/issues"
+
+[tool.setuptools.packages.find]
+include = ["ctxbench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

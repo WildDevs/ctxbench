@@ -1,0 +1,97 @@
+# ctxbench configuration (example)
+#
+# Every key can be overridden on the command line (python bench.py --help).
+# CLI flags take precedence over this file.
+#
+# Conventions: 1K = 1024 tokens, 1M = 1048576 tokens. "Context length" means the
+# total prompt token count reported by the backend.
+
+run:
+  # Run name -> output directory <output_dir>/<name>. null derives a stable name
+  # from the config fingerprint, so re-running the same config resumes.
+  name: null
+  output_dir: results
+  # Prompt lengths to test (the full sweep; measured in the configured order).
+  # A target equal to the model's whole context window leaves no room for the answer and is
+  # rejected as context_overflow; the largest testable prompt is limit - decode_tokens.
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "512K", "1M"]
+  repetitions: 5              # measured runs per point (median/p95/std over these)
+  warmup: 1                   # discarded warm-up runs per point (minimum 1)
+  decode_tokens: [128]        # response lengths; e.g. [128, 512, 2048]
+  order: ascending            # ascending | descending | randomized (thermal drift rationale in the report)
+  seed: 42                    # sampling seed and cache-busting salt seed
+  temperature: 0.0
+  timeout_s: 1800             # per-request timeout (raise for 512K/1M on slow hardware)
+  cache_busting: salt         # salt: unique leading salt per request; off: rely on server defaults
+  ignore_eos: true            # request exact-length decodes where the backend supports it
+  preflight: true             # check GPU temperature, other GPU processes, free VRAM/RAM before each point
+  sample_interval_s: 0.05     # system sampling interval (0.05 s = 20 Hz; >= 10 Hz required)
+  skip_larger_after_capacity_failure: false  # true: after an OOM at N, skip larger contexts
+  early_stop_retries: 2       # retry a short decode (finish_reason=stop, ignore_eos requested) with a fresh salt
+  log_level: INFO
+  log_file: null              # also write JSON Lines logs here
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]  # needle depth as fractions of the haystack
+  max_tokens: 64              # answer cap for NIAH probes
+  repetitions: 1
+  passphrase: null            # null: deterministic passphrase derived from run.seed
+
+backend:
+  # ---------------------------------------------------------------------------
+  # Strata (default; the Strata desktop app runs the model and its host API).
+  # ---------------------------------------------------------------------------
+  name: strata
+  model: qwen4-35b-a3b-ud-q4_k_xl
+  base_url: null              # default: http://127.0.0.1:47831/v1 (host, OpenAI-compatible)
+  engine_url: null            # default: http://127.0.0.1:18500 (engine: /health, /v1/tokenize)
+  api_key: null               # host key; if null it is read from ~/.strata/data/state.json serving.apiKey
+  api_key_env: null           # or name an environment variable holding the key
+  quantization: "UD-Q4_K_XL trunk, KV cache int8"
+  native_context: null        # set if you know the model's native window (documents RoPE/YaRN use)
+  rope_scaling: null          # e.g. "none", "yarn x4", "linear 2.0" - recorded in the report
+  extra_body:
+    reasoning_effort: none    # disables thinking so decode length is controllable
+  manage: false               # Strata is started by its desktop app
+  command: null
+  server_args: []
+  ready_timeout_s: 900
+  model_info: null            # optional KV estimate override, e.g. {layers: 40, kv_heads: 8, head_dim: 128, kv_bytes: 1, kv_dtype: int8}
+  options: {}                 # strata: state_path, native_instances_dir (defaults ~/.strata/data/...), engine_process_lookup
+
+  # ---------------------------------------------------------------------------
+  # llama.cpp (llama-server). Managed example:
+  #   name: llamacpp
+  #   base_url: http://127.0.0.1:8080/v1
+  #   model: /models/qwen3-8b-Q4_K_M.gguf
+  #   manage: true
+  #   command: ["llama-server", "-m", "{model}", "-c", "{context}", "--host", "{host}", "--port", "{port}",
+  #             "--parallel", "1", "--flash-attn", "on", "-ngl", "99"]
+  #   quantization: "Q4_K_M"
+  # ---------------------------------------------------------------------------
+  # vLLM (external: vllm serve MODEL --max-model-len 131072 --no-enable-prefix-caching --port 8000):
+  #   name: vllm
+  #   base_url: http://127.0.0.1:8000/v1
+  #   model: Qwen/Qwen3-8B
+  # ---------------------------------------------------------------------------
+  # Ollama (note: no tokenizer endpoint -> prompt lengths calibrated by observation):
+  #   name: ollama
+  #   model: qwen3:8b
+  #   # base_url: http://127.0.0.1:11434
+  # ---------------------------------------------------------------------------
+  # Basalt (NVIDIA Blackwell engine, OpenAI-compatible, default port 8080):
+  #   name: basalt
+  #   base_url: http://127.0.0.1:8080/v1
+  #   model: qwen4               # the name Basalt reports in /v1/models
+  #   manage: true
+  #   command: ["/path/to/basalt/bin/basalt", "serve", "--config", "basalt_config.json"]
+  # ---------------------------------------------------------------------------
+  # Any other OpenAI-compatible server:
+  #   name: openai
+  #   base_url: http://127.0.0.1:9000/v1
+  #   model: my-model
+  # ---------------------------------------------------------------------------
+
+system:
+  gpu_index: null             # null: auto (NVIDIA GPU 0, or the AMD GPU with the largest VRAM)
