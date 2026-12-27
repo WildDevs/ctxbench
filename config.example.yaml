@@ -19,12 +19,17 @@ run:
   contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "512K", "1M"]
   repetitions: 5              # measured runs per point (median/p95/std over these)
   warmup: 1                   # discarded warm-up runs per point (minimum 1)
-  decode_tokens: [128]        # response lengths; e.g. [128, 512, 2048]
+  decode_tokens: [1000]       # response length(s); 1000 gives a stable decode window (128 is fine
+                              # for a smoke test); several values give a table per length, e.g. [128, 512, 2048]
   order: ascending            # ascending | descending | randomized (thermal drift rationale in the report)
   seed: 42                    # sampling seed and cache-busting salt seed
   temperature: 0.0
   timeout_s: 1800             # per-request timeout (raise for 512K/1M on slow hardware)
   cache_busting: salt         # salt: unique leading salt per request; off: rely on server defaults
+  # Fixed instruction appended at the END of every speed prompt (inside the token budget), the same at
+  # every context: the model answers a defined task instead of continuing filler text, so decode
+  # speed and drafting acceptance reflect a real output. null ends the prompt with filler only.
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
   ignore_eos: true            # request exact-length decodes where the backend supports it
   preflight: true             # check GPU temperature, other GPU processes, free VRAM/RAM before each point
   sample_interval_s: 0.05     # system sampling interval (0.05 s = 20 Hz; >= 10 Hz required)

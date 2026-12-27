@@ -211,6 +211,8 @@ class Runner:
             "temperature": cfg.run.temperature,
             "ignore_eos": cfg.run.ignore_eos,
             "cache_busting": cfg.run.cache_busting,
+            "task_prompt": cfg.run.task_prompt,
+            "prompt_ending": "task" if cfg.run.task_prompt else "filler",
             "run_nonce": self.run_nonce,
             "salt_derivation": "blake2b(seed:run_nonce:context:decode:phase:rep) - a fresh run draws a new nonce so the runtime cache starts cold; resume keeps it",
             "sample_interval_s": cfg.run.sample_interval_s,
@@ -335,7 +337,7 @@ class Runner:
                     )
             else:
                 salt = None
-            attempt_built = self.factory.build_speed_prompt(prompt_target, salt)
+            attempt_built = self.factory.build_speed_prompt(prompt_target, salt, task=cfg.run.task_prompt)
             if attempt_built.method == "tokenizer" and attempt_built.prompt_tokens_expected != prompt_target:
                 self.log.warning(
                     "Prompt builder expected %s tokens but target is %d (content=%s, blocks=%d)",
@@ -412,6 +414,7 @@ class Runner:
             record["build"] = {
                 "method": built.method,
                 "blocks": built.blocks,
+                "task": bool(cfg.run.task_prompt),
                 "target_tokens": prompt_target,
                 "content_tokens": built.content_tokens,
                 "pad_tokens": built.pad_tokens,

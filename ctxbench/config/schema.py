@@ -131,6 +131,7 @@ class RunConfig:
     temperature: float = 0.0
     timeout_s: float = 1800.0
     cache_busting: str = "salt"
+    task_prompt: str | None = None
     ignore_eos: bool = True
     preflight: bool = True
     sample_interval_s: float = 0.05
@@ -276,6 +277,7 @@ class BenchConfig:
             "seed": self.run.seed,
             "temperature": self.run.temperature,
             "cache_busting": self.run.cache_busting,
+            "task_prompt": self.run.task_prompt,
             "ignore_eos": self.run.ignore_eos,
             "early_stop_retries": self.run.early_stop_retries,
             "clamp_to_window": self.run.clamp_to_window,
@@ -325,6 +327,7 @@ class BenchConfig:
                 "temperature": self.run.temperature,
                 "timeout_s": self.run.timeout_s,
                 "cache_busting": self.run.cache_busting,
+                "task_prompt": self.run.task_prompt,
                 "ignore_eos": self.run.ignore_eos,
                 "preflight": self.run.preflight,
                 "sample_interval_s": self.run.sample_interval_s,
@@ -378,6 +381,7 @@ _RUN_KEYS = (
     "temperature",
     "timeout_s",
     "cache_busting",
+    "task_prompt",
     "ignore_eos",
     "preflight",
     "sample_interval_s",
@@ -464,6 +468,9 @@ def _parse_run(section: dict[str, Any], warnings: list[str]) -> RunConfig:
         if value not in VALID_CACHE_BUSTING:
             raise ConfigError(f"run.cache_busting must be one of {VALID_CACHE_BUSTING}, got {value!r}")
         cfg.cache_busting = value
+    if "task_prompt" in section:
+        task = section["task_prompt"]
+        cfg.task_prompt = (str(task).strip() or None) if task is not None else None
     if "ignore_eos" in section:
         cfg.ignore_eos = _as_bool(section["ignore_eos"], "run.ignore_eos")
     if "preflight" in section:

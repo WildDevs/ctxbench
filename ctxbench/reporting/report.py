@@ -189,6 +189,18 @@ def _key_findings(results: dict[str, Any]) -> list[str]:
             parts = [f"{format_context_len(int(c))}: {_pct(v)}" for c, v in sorted(at_end.items(), key=lambda kv: int(kv[0]))]
             text += " Accuracy with the needle at 100% depth - " + ", ".join(parts) + "."
         findings.append(text)
+    draft_points = [
+        (p["context_tokens"], _stat(p, "draft_accept_rate"))
+        for p in ok_points
+        if _stat(p, "draft_accept_rate") is not None
+    ]
+    if draft_points:
+        first, last = draft_points[0], draft_points[-1]
+        findings.append(
+            f"Speculative drafting acceptance: {float(first[1]) * 100:.1f}% at"
+            f" {format_context_len(first[0])} to {float(last[1]) * 100:.1f}% at"
+            f" {format_context_len(last[0])} (median per point)."
+        )
     truncated = [p for p in points if p.get("truncated_any")]
     if truncated:
         findings.append(
@@ -387,6 +399,16 @@ def _methodology_section(results: dict[str, Any]) -> list[str]:
         "- **Failures**: errors are classified (OOM, context overflow, timeout, server crash, ...) and recorded;"
         " a failed point never aborts the sweep."
     )
+    if methodology.get("prompt_ending") == "task":
+        lines.append(
+            "- **Prompt ending**: the speed prompts end with a fixed task instruction inside the token"
+            f" budget, identical for every context: \"{methodology.get('task_prompt')}\"."
+        )
+    elif methodology.get("prompt_ending") is not None:
+        lines.append(
+            "- **Prompt ending**: filler text only (no task instruction); set `run.task_prompt` to"
+            " append one, so the model answers a defined task instead of continuing filler text."
+        )
     if methodology.get("clamp_to_window") is None:
         lines.append(
             "- **Window clamp**: not recorded (the run predates this option; prompts were sent at the"
@@ -826,6 +848,42 @@ def _multiturn_section(results: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _draft_section(results: dict[str, Any]) -> list[str]:
+    """Speculative-decoding acceptance as reported by the backend, when it reports it."""
+    rows: list[list[str]] = []
+    for point in _primary_points(results):
+        rate = _stat(point, "draft_accept_rate")
+        if rate is None:
+            continue
+        rows.append(
+            [
+                format_context_len(point["context_tokens"]),
+                f"{float(rate) * 100:.1f}%",
+                _num(_stat(point, "draft_tokens_per_step"), 2),
+                _num(_stat(point, "draft_n"), 0),
+                _num(_stat(point, "draft_n_accepted"), 0),
+            ]
+        )
+    if not rows:
+        return []
+    lines = ["## Drafting (speculative decoding)", ""]
+    lines.append(
+        "Draft acceptance as reported by the backend (`draft_n`, `draft_n_accepted` in its timings)."
+        " Accept rate = accepted draft tokens / drafted tokens; tokens per draft step = completion"
+        " tokens / draft steps. Medians over the measured repetitions. Only runtimes that report"
+        " these counters (llama.cpp-style `timings`) produce values here."
+    )
+    lines.append("")
+    lines.append(
+        _table(
+            ["Context", "Draft accept rate", "Tokens per draft step", "Drafted tokens", "Accepted tokens"],
+            rows,
+        )
+    )
+    lines.append("")
+    return lines
+
+
 def _charts_section(results: dict[str, Any], chart_rel: dict[str, str]) -> list[str]:
     lines = ["## Charts", ""]
     entries = [
@@ -1048,7 +1106,7 @@ def _files_section() -> list[str]:
         "- `results-short.md` - compact results table, key findings and total benchmark time",
         "- `results.md` - the standard report (identical copy: `report.md`)",
         "- `results-full.md` - this file: per-point statistics, every run, every NIAH trial, configuration",
-        "- `results.json` - full results document (metadata, timing, points, stats, NIAH, warm cache, multi-turn, aggregates)",
+        "- `results.json` - full results document (metadata, timing, points, stats, NIAH, drafting, warm cache, multi-turn, aggregates)",
         "- `runs.csv` - one row per run (warm-up and measured, including failures)",
         "- `summary.csv` - one row per measurement point (medians, success rate)",
         "- `niah.csv` / `niah.json` - NIAH trials and aggregates",
@@ -1176,6 +1234,7 @@ def render_markdown(results: dict[str, Any], chart_rel: dict[str, str] | None = 
         lines += _results_table(primary_points)
     lines += _warm_section(results)
     lines += _multiturn_section(results)
+    lines += _draft_section(results)
     lines += _decode_length_section(results)
     lines += _retention_section(results)
     lines += _failure_section(results)
@@ -1217,6 +1276,7 @@ def render_full(results: dict[str, Any], chart_rel: dict[str, str] | None = None
         lines += _results_table(primary_points)
     lines += _warm_section(results)
     lines += _multiturn_section(results)
+    lines += _draft_section(results)
     lines += _decode_length_section(results)
     lines += _full_stats_section(results)
     lines += _retention_section(results)

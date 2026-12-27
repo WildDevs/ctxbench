@@ -254,17 +254,24 @@ class PromptFactory:
             prefix = f"Session {salt}.\n\n{prefix}"
         return prefix
 
-    def build_speed_prompt(self, target_tokens: int, salt: str | None) -> BuiltPrompt:
-        """Build a document prompt of exactly ``target_tokens`` prompt tokens."""
+    def build_speed_prompt(
+        self, target_tokens: int, salt: str | None, task: str | None = None
+    ) -> BuiltPrompt:
+        """Build a document prompt of exactly ``target_tokens`` prompt tokens.
+
+        ``task`` appends a fixed instruction after the documents (inside the same token budget),
+        so the model answers a defined task instead of continuing filler text. The task text is
+        identical for every context so decode speed and draft acceptance stay comparable.
+        """
         target_tokens = int(target_tokens)
+        tail = f"\n\nTask: {task.strip()}" if (task and task.strip()) else ""
         if self.exact:
             prefix = self._speed_prefix(salt)
             delta = int(self.template_delta or 0)
             content_target = max(1, target_tokens - delta)
             compose = lambda k: prefix + ("\n\n" + join_blocks(self.stream.blocks(k)) if k else "")  # noqa: E731
-            full, k, count = self._assemble(prefix, compose, "", content_target)
-            # _assemble with an empty tail already returns the composed text; it
-            # inserted the pad after the blocks.
+            full, k, count = self._assemble(prefix, compose, tail, content_target)
+            # _assemble inserts the pad between the blocks and the tail.
             expected = count + delta
             return BuiltPrompt(
                 kind="speed",
@@ -275,9 +282,16 @@ class PromptFactory:
                 prompt_tokens_expected=expected,
                 method="tokenizer",
                 blocks=k,
-                meta={"header_tokens": self._count(prefix), "template_delta": delta},
+                meta={
+                    "header_tokens": self._count(prefix),
+                    "template_delta": delta,
+                    "task_tokens": self._count(tail) if tail else 0,
+                },
             )
-        return self._build_heuristic_speed(target_tokens, salt)
+        prompt = self._build_heuristic_speed(target_tokens, salt)
+        if tail:
+            prompt.content = prompt.content + tail
+        return prompt
 
     def _build_heuristic_speed(self, target_tokens: int, salt: str | None) -> BuiltPrompt:
         key = f"speed:{target_tokens}"

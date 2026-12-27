@@ -91,6 +91,10 @@ models by "intelligence".
   2-token rounding margin; clamped points are marked in the report. A 1M point on a
   1M-token window therefore measures 1,048,438 prompt tokens plus the response instead of failing
   because the prompt filled the whole window; `--no-clamp` restores the raw behaviour.
+- **Task-terminated prompts and drafting metrics.** `run.task_prompt` ends every speed prompt with
+  the same fixed instruction, so the model produces a real answer instead of continuing filler
+  text; the report adds a "Drafting (speculative decoding)" section with the draft acceptance rate
+  the runtime reports (`draft_n_accepted` / `draft_n`).
 - **Warm-cache and multi-turn modes.** `--warm-cache` repeats an identical prompt to measure
   prompt-cache reuse (cold vs. warm TTFT, cached vs. evaluated tokens); `--multi-turn` runs one
   growing conversation and measures every turn (context growth, TTFT, cache reuse, decode speed).
@@ -190,6 +194,8 @@ standard deviation (`n-1`), min and max over the successful measured repetitions
 | `ttc_s` | Time to completion: client-observed request start to final streamed chunk. |
 | `ttft_s` / `ttc_s` / `decode_tps` by decode length | Time-to-completion for every configured response length (`decode_tokens: [128, 512, 2048]` gives a table per length). |
 | `cached_tokens` | Tokens the backend reports as served from its prompt cache (`cache_n` / `prompt_tokens_details.cached_tokens`), or `null` when the runtime does not report it. |
+| `draft_n` / `draft_n_accepted` | Speculative-decoding counters reported by the runtime (`timings.draft_n`, `timings.draft_n_accepted`), `null` when it reports none. |
+| `draft_accept_rate` / `draft_tokens_per_step` | Draft acceptance = accepted draft tokens / drafted tokens; tokens per draft step = completion tokens / drafted tokens. Shown in the report's "Drafting (speculative decoding)" section. |
 | `finish_reason` | `length` when the response hit the `max_tokens` cap, `stop` when the model stopped early. |
 | `vram_peak` / `vram_baseline` / `vram_mean` | GPU memory sampled at ≥ 10 Hz (default 20 Hz): peak, first sample before the request, mean. |
 | `host_used_peak` / `host_used_baseline` | Host RAM from the same sampler. |
@@ -309,9 +315,10 @@ run:
   contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "512K", "1M"]
   repetitions: 5
   warmup: 1
-  decode_tokens: [128]
+  decode_tokens: [1000]       # 1000 = stable decode window for reference runs; 128 for smokes
   order: ascending            # ascending | descending | randomized
   cache_busting: salt         # salt (unique leading salt per request) | off
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter ..."  # fixed task at the prompt end
   ignore_eos: true
   early_stop_retries: 2       # retry a decode that stopped early although ignore_eos was requested
   sample_interval_s: 0.05
@@ -351,6 +358,7 @@ ctxbench [--config FILE] [options]        # identical to: python bench.py [optio
 | `--timeout-s F` | Per-request timeout (raise it for 512K/1M on slow hardware) |
 | `--sample-interval-s F` | Sampler interval (default 0.05 = 20 Hz) |
 | `--extra-body JSON` | JSON object merged into every chat request |
+| `--task-prompt TEXT` | Fixed task instruction appended at the end of every speed prompt (empty string disables it) |
 | `--manage` / `--no-manage` | Start/stop the server, or use an external one |
 | `--quick` | 1K/8K/32K, one repetition |
 | `--niah-only` / `--no-niah` | Retention probe only / performance only |
@@ -374,6 +382,11 @@ configuration error.
 - **Deterministic workload.** The payload is a deterministic stream of readable documentation blocks
   (`ctxbench/workloads/documents.py`) plus a short filler appendix, regenerated per seed. Blocks
   differ by index, so prefixes never repeat accidentally.
+- **Task at the end.** `run.task_prompt` appends the same fixed instruction after the documents
+  (still inside the exact token budget), so the model answers a defined task instead of continuing
+  filler text; decode speed and draft acceptance then reflect a real output instead of arbitrary
+  continuation. `null` leaves the original filler ending. The task text is part of the methodology
+  and the run fingerprint.
 - **Exact prompt length.** The backend tokenizer is used to fit the content so that
   `content_tokens + template_delta == target`. `template_delta` is the chat-template token overhead,
   calibrated with two 1-token probe requests at different content sizes and checked for consistency.
@@ -519,7 +532,9 @@ in [`docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl/`](docs/reference/strata-qwe
 | 1M | – | – | – | – | 7.0 s | failed: `context_overflow` |
 
 Prompt-length error was 0 at every measured point; decode retention at 512K is 73% of the 1K
-baseline; NIAH 50/50. This sweep was recorded before the window clamp existed: the 1M point sent a
+baseline; NIAH 50/50. Draft acceptance from the raw `server_timings` of that run was 61.4% at 1K,
+rising to 70.0% at 512K. This sweep used 128-token decodes and predates the window clamp and the
+task-terminated prompts: the 1M point sent a
 full-window prompt and was rejected (`context_overflow`: the prompt filled the window, so no room was
 left for the answer). That is a property of the runtime's capacity check, not a memory limit.
 
@@ -561,6 +576,10 @@ so the earlier 1M failure was arithmetic (full window leaves no room for an answ
   The "Decode vs base" column is the ratio to the 1K point; a collapse (e.g. < 50%) marks the point
   where long contexts become impractical. MoE offload shows up as step changes where experts stop
   fitting in VRAM.
+- **Draft acceptance (speculative decoding).** `draft_accept_rate` is the fraction of drafted tokens
+  the target model accepted; acceptance depends on the output text, which is why the reference config
+  ends prompts with a real task. A drop at long contexts means drafting gets less effective exactly
+  where decode is already slower; `tokens_per_draft` close to 1 means drafting barely pays off.
 - **VRAM** grows with KV bytes/token × context. If the runtime reports KV quantization
   (`--kv`/`int8`), bytes/token is lower; the KV table shows the size this implies. Failure at the
   context where VRAM runs out is usually `oom`; a runtime that clamps instead of failing shows up as
@@ -627,6 +646,11 @@ so the earlier 1M failure was arithmetic (full window leaves no room for an answ
     (1048576)"); the benchmark records that as `context_overflow` and continues.
 12. **NIAH is a retention probe.** Passing it shows the context was retained; it says nothing about
     reasoning, summarisation or answer quality over long inputs.
+13. **Decode length.** The example configuration uses `decode_tokens: [1000]` for reference runs: a
+    1000-token decode is a ~8x longer measurement window than 128 tokens and its decode throughput
+    scatters far less (the 128-token 128K point varied 88-117 tok/s). 128 stays fine for smoke runs.
+    Values from different decode lengths are not directly comparable, and the older reference
+    artifacts in `docs/reference/` were recorded with 128-token decodes.
 
 ## Tests
 

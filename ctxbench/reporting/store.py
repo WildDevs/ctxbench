@@ -51,6 +51,10 @@ STAT_FIELDS: tuple[str, ...] = (
     "cpu_power_mean",
     "cpu_temp_peak",
     "sample_hz",
+    "draft_n",
+    "draft_n_accepted",
+    "draft_accept_rate",
+    "draft_tokens_per_step",
 )
 
 RUN_CSV_COLUMNS: tuple[str, ...] = (
@@ -98,6 +102,10 @@ RUN_CSV_COLUMNS: tuple[str, ...] = (
     "cpu_temp_peak",
     "samples",
     "sample_hz",
+    "draft_n",
+    "draft_n_accepted",
+    "draft_accept_rate",
+    "draft_tokens_per_step",
     "build_method",
     "salt",
     "notes",
@@ -122,6 +130,7 @@ SUMMARY_CSV_COLUMNS: tuple[str, ...] = (
     "vram_peak_median",
     "host_used_peak_median",
     "prompt_tokens_median",
+    "draft_accept_rate_median",
     "prompt_len_max_abs_error",
 )
 
@@ -809,6 +818,7 @@ class ResultStore:
                     "vram_peak_median": med("vram_peak"),
                     "host_used_peak_median": med("host_used_peak"),
                     "prompt_tokens_median": med("prompt_tokens"),
+                    "draft_accept_rate_median": med("draft_accept_rate"),
                     "prompt_len_max_abs_error": point.get("prompt_len_max_abs_error"),
                 }
             )

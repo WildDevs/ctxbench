@@ -126,6 +126,19 @@ def derive_metrics(
     metrics["prompt_len_error"] = error
     metrics["prompt_len_ok"] = (abs(error) <= 1) if error is not None else None
     metrics["truncated"] = bool(error is not None and error < -1)
+    # Speculative decoding / drafting counters when the backend reports them (llama.cpp timings).
+    draft_n = server.draft_n if server is not None else None
+    draft_accepted = server.draft_n_accepted if server is not None else None
+    metrics["draft_n"] = draft_n
+    metrics["draft_n_accepted"] = draft_accepted
+    metrics["draft_accept_rate"] = (
+        _f(draft_accepted / draft_n, 4)
+        if (draft_n and draft_accepted is not None and draft_n > 0)
+        else None
+    )
+    metrics["draft_tokens_per_step"] = (
+        _f(completion_tokens / draft_n, 3) if (draft_n and completion_tokens) else None
+    )
     metrics["prompt_tokens_expected"] = entry
     metrics["decode_target_tokens"] = target_decode_tokens
     metrics["server_timings"] = server.to_dict() if server is not None else None

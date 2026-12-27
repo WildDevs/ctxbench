@@ -59,6 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_group.add_argument("--temperature", type=float, help="Sampling temperature (default 0)")
     run_group.add_argument("--timeout-s", type=float, help="Per-request timeout in seconds")
     run_group.add_argument("--sample-interval-s", type=float, help="System sampling interval (default 0.05 = 20 Hz)")
+    run_group.add_argument(
+        "--task-prompt",
+        help="Fixed task instruction appended at the end of every speed prompt (empty string disables it)",
+    )
     run_group.add_argument("--extra-body", help="JSON object merged into every chat request body")
     run_group.add_argument("--manage", dest="manage", action="store_true", default=None, help="Start/stop the server (needs backend.command)")
     run_group.add_argument("--no-manage", dest="manage", action="store_false", help="Use an externally running server")
@@ -156,6 +160,8 @@ def _apply_cli_overrides(cfg: BenchConfig, args: argparse.Namespace) -> None:
         cfg.run.timeout_s = float(args.timeout_s)
     if args.sample_interval_s is not None:
         cfg.run.sample_interval_s = float(args.sample_interval_s)
+    if args.task_prompt is not None:
+        cfg.run.task_prompt = args.task_prompt.strip() or None
     if args.extra_body:
         try:
             extra = json.loads(args.extra_body)
