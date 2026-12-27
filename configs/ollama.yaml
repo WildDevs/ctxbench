@@ -1,0 +1,57 @@
+# ctxbench configuration: Ollama (native /api/chat, default http://127.0.0.1:11434)
+#
+# Setup:
+#   ollama serve                 # usually already running as a service on :11434
+#   ollama pull qwen3:8b         # pull the model named below
+#
+# Run:
+#   ctxbench --config configs/ollama.yaml --quick
+#   ctxbench --config configs/ollama.yaml --only-context 32K
+#   ctxbench --config configs/ollama.yaml --warm-cache --only-context 8K
+#
+# Notes (recorded in the report):
+# - Ollama 0.34 exposes no tokenizer endpoint: prompt lengths are fitted by observation and the
+#   per-run prompt_len_error is reported instead of being 0 by construction.
+# - Ollama has no ignore_eos: a generation can stop before decode_tokens (finish_reason=stop).
+# - The context size is set per request (options.num_ctx); changing it reloads the model, which
+#   the discarded warm-up absorbs.
+run:
+  name: null                  # null: run name from the config fingerprint (re-running resumes)
+  output_dir: results
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K"]
+  repetitions: 5
+  warmup: 1                   # discarded warm-up per point (absorbs model reloads)
+  decode_tokens: [1000]       # stable decode window; 128 is enough for a smoke test
+  order: ascending
+  seed: 42
+  temperature: 0.0
+  timeout_s: 1800
+  cache_busting: salt         # unique leading salt per request (cold prefill)
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
+  ignore_eos: true
+  preflight: true
+  sample_interval_s: 0.05
+  clamp_to_window: true       # prompt = min(context, limit - decode - slack - margin)
+  early_stop_retries: 2
+  log_level: INFO
+  log_file: null
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  max_tokens: 64
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: ollama
+  model: qwen3:8b
+  base_url: null              # default: http://127.0.0.1:11434
+  api_key: null               # Ollama needs no key
+  manage: false               # true starts "ollama serve" for the run (see command)
+  command: null               # e.g. ["ollama", "serve"]
+  extra_body: {}
+  options:
+    # num_ctx: 32768         # fixed context size; default: next power-of-two bucket per point
+system:
+  gpu_index: null

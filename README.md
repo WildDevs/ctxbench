@@ -332,6 +332,10 @@ backend:
   extra_body: {reasoning_effort: none}
 ```
 
+Ready-made configurations for every backend live in [`configs/`](configs/README.md):
+`ollama.yaml`, `llamacpp.yaml`, `vllm.yaml`, `basalt.yaml`, `openai-compatible.yaml` and
+`mock.yaml` (each standalone, with setup notes and the right endpoint/lifecycle flags).
+
 CLI flags override the YAML. Unknown YAML keys produce warnings, invalid values raise a clear
 error. `api_key` values are never written to result files. `1K = 1024` and `1M = 1048576`
 everywhere; "context length" is the total prompt token count reported by the backend, which
@@ -672,7 +676,8 @@ Project layout:
 
 ```
 bench.py                 CLI entry point (zero-install alias for the ctxbench command)
-config.example.yaml      documented example configuration
+config.example.yaml      documented example configuration (Strata)
+configs/                 ready-made configurations: ollama, llamacpp, vllm, basalt, openai-compatible, mock
 docs/reference/          a complete reference run (reports, JSON, charts)
 ctxbench/
   cli.py                 argument parsing and signal handling

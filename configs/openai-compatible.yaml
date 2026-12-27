@@ -1,0 +1,51 @@
+# ctxbench configuration: any OpenAI-compatible endpoint
+# (LM Studio, TGI, SGLang, a hosted API, ...)
+#
+# Provide base_url (including /v1) and the model id the server expects. If the endpoint needs a
+# key, name the environment variable in api_key_env; key values are never written to result files.
+# If the server rejects llama.cpp-style fields, turn them off:
+#   options: {send_seed: false, send_ignore_eos: false}
+# Prompt lengths: the adapter tries /tokenize; without a tokenizer they are fitted by observation
+# and the per-run prompt_len_error is reported.
+# Run:
+#   ctxbench --config configs/openai-compatible.yaml --quick
+run:
+  name: null                  # null: run name from the config fingerprint (re-running resumes)
+  output_dir: results
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K"]
+  repetitions: 5
+  warmup: 1                   # discarded warm-up per point (absorbs model reloads)
+  decode_tokens: [1000]       # stable decode window; 128 is enough for a smoke test
+  order: ascending
+  seed: 42
+  temperature: 0.0
+  timeout_s: 1800
+  cache_busting: salt         # unique leading salt per request (cold prefill)
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
+  ignore_eos: true
+  preflight: true
+  sample_interval_s: 0.05
+  clamp_to_window: true       # prompt = min(context, limit - decode - slack - margin)
+  early_stop_retries: 2
+  log_level: INFO
+  log_file: null
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  max_tokens: 64
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: openai
+  model: my-model
+  base_url: http://127.0.0.1:9000/v1
+  api_key_env: OPENAI_API_KEY  # optional; read from the environment
+  manage: false
+  extra_body: {}
+  options:
+    send_seed: true
+    send_ignore_eos: true
+system:
+  gpu_index: null

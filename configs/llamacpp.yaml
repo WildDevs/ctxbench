@@ -1,0 +1,59 @@
+# ctxbench configuration: llama.cpp (llama-server, OpenAI-compatible, default :8080)
+#
+# Managed mode (default here): ctxbench starts llama-server with backend.command, waits until
+# /health answers and restarts it when the sweep needs a larger context bucket.
+# External mode: start llama-server yourself, set manage: false and point base_url at it.
+#
+# Setup: llama-server on PATH (or an absolute path in command) and the model file below.
+# Run:
+#   ctxbench --config configs/llamacpp.yaml --quick
+#   ctxbench --config configs/llamacpp.yaml --only-context 32K --no-niah
+#   ctxbench --config configs/llamacpp.yaml --warm-cache --only-context 8K
+#
+# Notes:
+# - Cold sweeps send cache_prompt: false (option send_cache_prompt, default true); the warm-cache
+#   mode sends cache_prompt: true automatically.
+# - --flash-attn on lowers attention memory and usually raises long-context decode throughput;
+#   -ngl 99 offloads all layers. Both are server flags, not benchmark settings.
+run:
+  name: null                  # null: run name from the config fingerprint (re-running resumes)
+  output_dir: results
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K"]
+  repetitions: 5
+  warmup: 1                   # discarded warm-up per point (absorbs model reloads)
+  decode_tokens: [1000]       # stable decode window; 128 is enough for a smoke test
+  order: ascending
+  seed: 42
+  temperature: 0.0
+  timeout_s: 1800
+  cache_busting: salt         # unique leading salt per request (cold prefill)
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
+  ignore_eos: true
+  preflight: true
+  sample_interval_s: 0.05
+  clamp_to_window: true       # prompt = min(context, limit - decode - slack - margin)
+  early_stop_retries: 2
+  log_level: INFO
+  log_file: null
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  max_tokens: 64
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: llamacpp
+  model: /models/qwen3-8b-Q4_K_M.gguf
+  base_url: http://127.0.0.1:8080/v1
+  quantization: "Q4_K_M"
+  manage: true
+  command: ["llama-server", "-m", "{model}", "-c", "{context}", "--host", "{host}", "--port", "{port}",
+            "--parallel", "1", "--flash-attn", "on", "-ngl", "99"]
+  server_args: []
+  ready_timeout_s: 900
+  options:
+    send_cache_prompt: true
+system:
+  gpu_index: null

@@ -1,0 +1,55 @@
+# ctxbench configuration: vLLM (OpenAI-compatible, default :8000)
+#
+# Managed mode (default here): ctxbench runs "vllm serve" with backend.command and restarts it per
+# context bucket. External mode: start vllm yourself with the same flags and set manage: false.
+#
+# Notes:
+# - --no-enable-prefix-caching keeps cold prefills cold for the speed sweep. For --warm-cache runs
+#   enable it (--enable-prefix-caching) or the backend reports no cached tokens.
+# - The adapter checks the server's max_model_len against every context point.
+# - First start of a new model can take minutes; ready_timeout_s is generous on purpose.
+# Run:
+#   ctxbench --config configs/vllm.yaml --quick
+#   ctxbench --config configs/vllm.yaml --only-context 64K
+run:
+  name: null                  # null: run name from the config fingerprint (re-running resumes)
+  output_dir: results
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K"]
+  repetitions: 5
+  warmup: 1                   # discarded warm-up per point (absorbs model reloads)
+  decode_tokens: [1000]       # stable decode window; 128 is enough for a smoke test
+  order: ascending
+  seed: 42
+  temperature: 0.0
+  timeout_s: 1800
+  cache_busting: salt         # unique leading salt per request (cold prefill)
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
+  ignore_eos: true
+  preflight: true
+  sample_interval_s: 0.05
+  clamp_to_window: true       # prompt = min(context, limit - decode - slack - margin)
+  early_stop_retries: 2
+  log_level: INFO
+  log_file: null
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  max_tokens: 64
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: vllm
+  model: Qwen/Qwen3-8B
+  base_url: http://127.0.0.1:8000/v1
+  quantization: null
+  manage: true
+  command: ["vllm", "serve", "{model}", "--host", "{host}", "--port", "{port}",
+            "--max-model-len", "{context}", "--no-enable-prefix-caching",
+            "--gpu-memory-utilization", "0.90"]
+  server_args: []
+  ready_timeout_s: 1800
+  options: {}
+system:
+  gpu_index: null

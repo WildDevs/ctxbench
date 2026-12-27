@@ -1,0 +1,46 @@
+# ctxbench configuration: in-process mock backend (no server, synthetic timings)
+#
+# For --dry-run, pipeline checks and trying report formats; never for real performance numbers.
+# Run:
+#   ctxbench --config configs/mock.yaml --quick
+#   ctxbench --config configs/mock.yaml --dry-run
+
+run:
+  name: null
+  output_dir: results
+  contexts: ["512", "1K", "2K"]
+  repetitions: 2
+  warmup: 1
+  decode_tokens: [64]
+  order: ascending
+  seed: 3
+  temperature: 0.0
+  timeout_s: 30
+  cache_busting: salt
+  task_prompt: null
+  ignore_eos: true
+  preflight: false
+  sample_interval_s: 0.05
+  clamp_to_window: true
+  log_level: INFO
+
+niah:
+  enabled: true
+  positions: [0.0, 0.5, 1.0]
+  max_tokens: 32
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: mock
+  model: mock-model
+  options:
+    prefill_tokens_per_s: 20000
+    decode_tokens_per_s: 2000
+    template_delta: 3
+    context_limit_tokens: 4096
+    # simulate_cache: true       # repeated identical prompts report cached tokens (warm-cache mode)
+    # oom_above_tokens: 3000     # inject an OOM above this prompt size
+    # early_stop_on_calls: [3]   # short generations on selected call numbers
+system:
+  gpu_index: null
