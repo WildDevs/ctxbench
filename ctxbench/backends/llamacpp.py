@@ -220,8 +220,9 @@ class LlamaCppBackend(OpenAICompatBackend):
             )
 
     # ------------------------------------------------------------------ chat body
-    def _chat_body(self, content: str, *, max_tokens: int, temperature: float, seed: int,
-                   ignore_eos: bool, stream: bool = True) -> dict[str, Any]:
+    def _chat_body(self, content: str | None, *, max_tokens: int, temperature: float, seed: int,
+                   ignore_eos: bool, stream: bool = True,
+                   messages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         body = super()._chat_body(
             content,
             max_tokens=max_tokens,
@@ -229,10 +230,13 @@ class LlamaCppBackend(OpenAICompatBackend):
             seed=seed,
             ignore_eos=ignore_eos,
             stream=stream,
+            messages=messages,
         )
         options = self.cfg.options or {}
         if options.get("send_cache_prompt", self.send_cache_prompt_default):
-            body.setdefault("cache_prompt", False)
+            # Cold sweeps send cache_prompt=false; warm-cache mode (runner sets
+            # backend.cache_prompt=true) asks llama.cpp to reuse the prompt cache.
+            body.setdefault("cache_prompt", bool(self.cache_prompt))
         return body
 
     # ------------------------------------------------------------------ profile

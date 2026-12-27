@@ -1,0 +1,650 @@
+{
+  "schema_version": 1,
+  "meta": {
+    "run_nonce": "27dbf7a1",
+    "schema_version": 1,
+    "tool_version": "1.0.0",
+    "config_fingerprint": "7207bc27",
+    "name": "multiturn-smoke",
+    "created_at": "2026-12-28T00:38:29+0100",
+    "updated_at": "2026-12-28T00:38:46+0100",
+    "system_profile": {
+      "hostname": "skynet",
+      "os": {
+        "system": "Linux",
+        "release": "7.4.0-2-cachyos",
+        "distro": "CachyOS",
+        "machine": "x86_64"
+      },
+      "python": "3.12.16",
+      "tool_version": "1.0.0",
+      "cpu": {
+        "model": "AMD Ryzen 9 7900X3D 12-Core Processor",
+        "physical_cores": 12,
+        "logical_cores": 24,
+        "freq_max_mhz": 5663.303,
+        "governor": "powersave"
+      },
+      "memory_total_mb": 66573.4,
+      "gpus": [
+        {
+          "name": "Advanced Micro Devices, Inc. [AMD/ATI] Raphael [Radeon 610M]",
+          "vendor": "AMD",
+          "vram_total_mb": 536.9,
+          "pci": "0000:14:00.0",
+          "api": "ROCm/HIP"
+        },
+        {
+          "name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]",
+          "vendor": "AMD",
+          "vram_total_mb": 21458.1,
+          "pci": "0000:03:00.0",
+          "api": "ROCm/HIP"
+        }
+      ],
+      "gpu_runtime": {
+        "rocm_version": "10.2.0",
+        "selected_monitor": "amd_sysfs (Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M])"
+      },
+      "power": {
+        "rapl_available": false,
+        "rapl_reason": "RAPL energy counter not readable (Permission denied)",
+        "gpu_power_source": "amdgpu hwmon power1_average"
+      },
+      "packages": {
+        "numpy": "2.5.5",
+        "matplotlib": "3.11.2",
+        "requests": "2.34.2",
+        "psutil": "7.2.2",
+        "yaml": "6.0.5"
+      },
+      "sampling": {
+        "interval_s": 0.05,
+        "target_hz": 20.0
+      }
+    },
+    "backend_profile": {
+      "backend": "strata",
+      "base_url": "http://127.0.0.1:47831/v1",
+      "engine_url": "http://127.0.0.1:18500",
+      "model": "qwen4-35b-a3b-ud-q4_k_xl",
+      "version": "0.1.94-linux-x86_64-hip-rx7900",
+      "context_limit": 1048576,
+      "context_limit_source": "http://127.0.0.1:47831/v1/models context_length",
+      "context_slack_tokens": 8,
+      "model_loaded": true,
+      "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+      "native_context": null,
+      "rope_scaling": null,
+      "kv_bytes_per_token": null,
+      "kv_estimate_source": "KV parameters unknown (set backend.model_info in config or use a runtime that reports them)",
+      "kv_cache_type": "int8",
+      "kv_resident_tokens": "32768",
+      "prefill_batch": "4096",
+      "speculative_depth": "3",
+      "max_context_arg": "1048576",
+      "server_args": [
+        "--serve",
+        "--pack",
+        "/mnt/FireCuda_530/AI Models/packs/qwen4-35b-a3b-ud-q4_k_xl",
+        "--native",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+        "--native-dense-gguf",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+        "--ple-gguf",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "--expert-profile",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/expert-profile-40x256.bin",
+        "--expert-cache",
+        "auto",
+        "--prefill",
+        "4096",
+        "--kv",
+        "int8",
+        "--max-context",
+        "1048576",
+        "--kv-resident",
+        "32768",
+        "--vram-reserve-mib",
+        "1024",
+        "--mtp",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/mtp-rt",
+        "--spec",
+        "3",
+        "--spec-min-p",
+        "0.5"
+      ],
+      "tokenizer": "strata engine http://127.0.0.1:18500/v1/tokenize",
+      "notes": [
+        "KV cache type: int8 (from engine args)",
+        "Engine /health reports loaded=True, max_context=1048576"
+      ]
+    },
+    "methodology": {
+      "repetitions": 5,
+      "warmup": 1,
+      "order": "ascending",
+      "order_rationale": "small-to-large exposes capacity limits early and leaves the small, fast points least affected by sustained load",
+      "clamp_to_window": true,
+      "prompt_reserve": "when clamp_to_window is true the prompt target is min(context, context_limit - response_tokens): a speed point reserves its decode_tokens, a NIAH trial reserves niah.max_tokens, so the response always fits into the context window",
+      "warm": {
+        "repetitions": 1
+      },
+      "multiturn": {
+        "turns": 6,
+        "start_tokens": 2048,
+        "turn_tokens": 512,
+        "max_tokens": 128
+      },
+      "seed": 42,
+      "temperature": 0.0,
+      "ignore_eos": true,
+      "cache_busting": "salt",
+      "run_nonce": "27dbf7a1",
+      "salt_derivation": "blake2b(seed:run_nonce:context:decode:phase:rep) - a fresh run draws a new nonce so the runtime cache starts cold; resume keeps it",
+      "sample_interval_s": 0.05,
+      "sample_target_hz": 20.0,
+      "prompt_build_method": "tokenizer",
+      "tokenizer": "exact",
+      "template_delta_tokens": 23,
+      "template_delta_consistent": true,
+      "template_probes": [
+        {
+          "content_tokens": 1,
+          "reported_prompt_tokens": 24,
+          "delta": 23
+        },
+        {
+          "content_tokens": 73,
+          "reported_prompt_tokens": 96,
+          "delta": 23
+        }
+      ],
+      "context_definition": "total prompt tokens reported by the backend (1K = 1024, 1M = 1048576)",
+      "ttft_definition": "client-observed time from request send to first generated token",
+      "prefill_definition": "server-reported prompt evaluation time when available, else TTFT; cached tokens excluded",
+      "decode_definition": "server-reported generation time when available, else first-to-last streamed token interval with completion_tokens-1 tokens",
+      "ttc_definition": "client-observed time from request send to final streamed chunk",
+      "statistics": "median, p95 (linear interpolation), sample std (n-1), min, max over successful measured repetitions",
+      "success_rate_definition": "successful measured repetitions divided by configured repetitions",
+      "niah": {
+        "enabled": true,
+        "positions": [
+          0.0,
+          0.25,
+          0.5,
+          0.75,
+          1.0
+        ],
+        "max_tokens": 64,
+        "repetitions": 1,
+        "passphrase": "emerald-cipher-9269",
+        "scoring": "case-insensitive substring match of the passphrase in the final answer"
+      }
+    },
+    "calibration": {
+      "tokenizer_available": true,
+      "template_delta_tokens": 23,
+      "template_delta_consistent": true,
+      "probes": [
+        {
+          "content_tokens": 1,
+          "reported_prompt_tokens": 24,
+          "delta": 23
+        },
+        {
+          "content_tokens": 73,
+          "reported_prompt_tokens": 96,
+          "delta": 23
+        }
+      ]
+    },
+    "argv": [
+      ".venv/bin/ctxbench",
+      "--config",
+      "config.example.yaml",
+      "--multi-turn",
+      "--name",
+      "multiturn-smoke",
+      "--timeout-s",
+      "600"
+    ],
+    "hostname": "skynet",
+    "notes": [
+      "Prompt-cache busting: every request carries a unique leading salt; cached_tokens/cache_n is reported per run."
+    ],
+    "timing": {
+      "started_at": "2026-12-28T00:38:29+0100",
+      "finished_at": "2026-12-28T00:38:46+0100",
+      "session_duration_s": 17.07,
+      "cumulative_duration_s": 17.07,
+      "sessions": 1,
+      "scope": "sweep loop: per-context preflight, warm-ups, measured repetitions and NIAH trials; excludes backend startup, tokenizer/template calibration and report generation"
+    }
+  },
+  "config": {
+    "mode": "multiturn",
+    "run": {
+      "name": "multiturn-smoke",
+      "output_dir": "results",
+      "contexts": [
+        1024,
+        2048,
+        4096,
+        8192,
+        16384,
+        32768,
+        65536,
+        131072,
+        262144,
+        524288,
+        1048576
+      ],
+      "repetitions": 5,
+      "warmup": 1,
+      "decode_tokens": [
+        128
+      ],
+      "order": "ascending",
+      "seed": 42,
+      "temperature": 0.0,
+      "timeout_s": 600.0,
+      "cache_busting": "salt",
+      "ignore_eos": true,
+      "preflight": true,
+      "sample_interval_s": 0.05,
+      "skip_larger_after_capacity_failure": false,
+      "early_stop_retries": 2,
+      "clamp_to_window": true
+    },
+    "warm": {
+      "repetitions": 1
+    },
+    "multiturn": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "niah": {
+      "enabled": true,
+      "positions": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "max_tokens": 64,
+      "repetitions": 1,
+      "passphrase": null
+    },
+    "backend": {
+      "name": "strata",
+      "model": "qwen4-35b-a3b-ud-q4_k_xl",
+      "base_url": null,
+      "engine_url": null,
+      "api_key_env": null,
+      "api_key_configured": false,
+      "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+      "native_context": null,
+      "rope_scaling": null,
+      "extra_body": {
+        "reasoning_effort": "none"
+      },
+      "manage": false,
+      "command": null,
+      "server_args": [],
+      "ready_timeout_s": 900.0,
+      "model_info": null,
+      "options": {}
+    },
+    "system": {
+      "gpu_index": null
+    }
+  },
+  "system": {
+    "hostname": "skynet",
+    "os": {
+      "system": "Linux",
+      "release": "7.4.0-2-cachyos",
+      "distro": "CachyOS",
+      "machine": "x86_64"
+    },
+    "python": "3.12.16",
+    "tool_version": "1.0.0",
+    "cpu": {
+      "model": "AMD Ryzen 9 7900X3D 12-Core Processor",
+      "physical_cores": 12,
+      "logical_cores": 24,
+      "freq_max_mhz": 5663.303,
+      "governor": "powersave"
+    },
+    "memory_total_mb": 66573.4,
+    "gpus": [
+      {
+        "name": "Advanced Micro Devices, Inc. [AMD/ATI] Raphael [Radeon 610M]",
+        "vendor": "AMD",
+        "vram_total_mb": 536.9,
+        "pci": "0000:14:00.0",
+        "api": "ROCm/HIP"
+      },
+      {
+        "name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]",
+        "vendor": "AMD",
+        "vram_total_mb": 21458.1,
+        "pci": "0000:03:00.0",
+        "api": "ROCm/HIP"
+      }
+    ],
+    "gpu_runtime": {
+      "rocm_version": "10.2.0",
+      "selected_monitor": "amd_sysfs (Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M])"
+    },
+    "power": {
+      "rapl_available": false,
+      "rapl_reason": "RAPL energy counter not readable (Permission denied)",
+      "gpu_power_source": "amdgpu hwmon power1_average"
+    },
+    "packages": {
+      "numpy": "2.5.5",
+      "matplotlib": "3.11.2",
+      "requests": "2.34.2",
+      "psutil": "7.2.2",
+      "yaml": "6.0.5"
+    },
+    "sampling": {
+      "interval_s": 0.05,
+      "target_hz": 20.0
+    }
+  },
+  "backend": {
+    "backend": "strata",
+    "base_url": "http://127.0.0.1:47831/v1",
+    "engine_url": "http://127.0.0.1:18500",
+    "model": "qwen4-35b-a3b-ud-q4_k_xl",
+    "version": "0.1.94-linux-x86_64-hip-rx7900",
+    "context_limit": 1048576,
+    "context_limit_source": "http://127.0.0.1:47831/v1/models context_length",
+    "context_slack_tokens": 8,
+    "model_loaded": true,
+    "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+    "native_context": null,
+    "rope_scaling": null,
+    "kv_bytes_per_token": null,
+    "kv_estimate_source": "KV parameters unknown (set backend.model_info in config or use a runtime that reports them)",
+    "kv_cache_type": "int8",
+    "kv_resident_tokens": "32768",
+    "prefill_batch": "4096",
+    "speculative_depth": "3",
+    "max_context_arg": "1048576",
+    "server_args": [
+      "--serve",
+      "--pack",
+      "/mnt/FireCuda_530/AI Models/packs/qwen4-35b-a3b-ud-q4_k_xl",
+      "--native",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+      "--native-dense-gguf",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+      "--ple-gguf",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+      "--expert-profile",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/expert-profile-40x256.bin",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "4096",
+      "--kv",
+      "int8",
+      "--max-context",
+      "1048576",
+      "--kv-resident",
+      "32768",
+      "--vram-reserve-mib",
+      "1024",
+      "--mtp",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/mtp-rt",
+      "--spec",
+      "3",
+      "--spec-min-p",
+      "0.5"
+    ],
+    "tokenizer": "strata engine http://127.0.0.1:18500/v1/tokenize",
+    "notes": [
+      "KV cache type: int8 (from engine args)",
+      "Engine /health reports loaded=True, max_context=1048576"
+    ]
+  },
+  "methodology": {
+    "repetitions": 5,
+    "warmup": 1,
+    "order": "ascending",
+    "order_rationale": "small-to-large exposes capacity limits early and leaves the small, fast points least affected by sustained load",
+    "clamp_to_window": true,
+    "prompt_reserve": "when clamp_to_window is true the prompt target is min(context, context_limit - response_tokens): a speed point reserves its decode_tokens, a NIAH trial reserves niah.max_tokens, so the response always fits into the context window",
+    "warm": {
+      "repetitions": 1
+    },
+    "multiturn": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "seed": 42,
+    "temperature": 0.0,
+    "ignore_eos": true,
+    "cache_busting": "salt",
+    "run_nonce": "27dbf7a1",
+    "salt_derivation": "blake2b(seed:run_nonce:context:decode:phase:rep) - a fresh run draws a new nonce so the runtime cache starts cold; resume keeps it",
+    "sample_interval_s": 0.05,
+    "sample_target_hz": 20.0,
+    "prompt_build_method": "tokenizer",
+    "tokenizer": "exact",
+    "template_delta_tokens": 23,
+    "template_delta_consistent": true,
+    "template_probes": [
+      {
+        "content_tokens": 1,
+        "reported_prompt_tokens": 24,
+        "delta": 23
+      },
+      {
+        "content_tokens": 73,
+        "reported_prompt_tokens": 96,
+        "delta": 23
+      }
+    ],
+    "context_definition": "total prompt tokens reported by the backend (1K = 1024, 1M = 1048576)",
+    "ttft_definition": "client-observed time from request send to first generated token",
+    "prefill_definition": "server-reported prompt evaluation time when available, else TTFT; cached tokens excluded",
+    "decode_definition": "server-reported generation time when available, else first-to-last streamed token interval with completion_tokens-1 tokens",
+    "ttc_definition": "client-observed time from request send to final streamed chunk",
+    "statistics": "median, p95 (linear interpolation), sample std (n-1), min, max over successful measured repetitions",
+    "success_rate_definition": "successful measured repetitions divided by configured repetitions",
+    "niah": {
+      "enabled": true,
+      "positions": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "max_tokens": 64,
+      "repetitions": 1,
+      "passphrase": "emerald-cipher-9269",
+      "scoring": "case-insensitive substring match of the passphrase in the final answer"
+    }
+  },
+  "points": [],
+  "context_timing": [],
+  "niah": {
+    "enabled": true,
+    "positions": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "max_tokens": 64,
+    "repetitions": 1,
+    "passphrase": "emerald-cipher-9269",
+    "trials": [],
+    "by_position": [],
+    "by_context": [],
+    "overall": {
+      "trials": 0,
+      "scored": 0,
+      "passed": 0,
+      "accuracy": null
+    }
+  },
+  "warm": {
+    "enabled": false,
+    "repetitions": 1,
+    "rows": [],
+    "records": []
+  },
+  "multiturn": {
+    "enabled": true,
+    "config": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "turns": [
+      {
+        "turn": 0,
+        "ok": true,
+        "messages": 2,
+        "prompt_tokens": 2062,
+        "prompt_delta": null,
+        "cached_tokens": 0,
+        "evaluated_tokens": 2062,
+        "ttft_s": 1.0354,
+        "prefill_tps": 2026.137,
+        "decode_tps": 18.837,
+        "ttc_s": 7.8196,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21042.6,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session 8e5e508605ba — Corpus Summary\n\nThis is a synthetic engineering reference corpus organized into **23 sections**, each following a consistent structural pattern. Here's a concise breakdown:\n\n## Structure per Section\nEach section contains **four types of statements**:\n\n1. **Section X.Y statement** — describes how a primary entity handles a secondary entity after a tertiary entity (e.g., \"Section 1.2 documents how the partition handles the temporary collector after each worker\").\n2. **Introductory statement** — describes a primary entity together with a secondary entity that a tertiary entity requires"
+      },
+      {
+        "turn": 1,
+        "ok": true,
+        "messages": 4,
+        "prompt_tokens": 2691,
+        "prompt_delta": 629,
+        "cached_tokens": 2189,
+        "evaluated_tokens": 502,
+        "ttft_s": 0.4033,
+        "prefill_tps": 1304.913,
+        "decode_tps": 36.644,
+        "ttc_s": 3.8851,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21044.7,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session d227062a70ee — Corpus Summary\n\nThis corpus contains **5 sections**, each following the same four-statement template:\n\n| Section | Title | \"X.Y documents\" | \"In section\" | \"According to\" | \"Each … keeps\" |\n|---|---|---|---|---|---|\n| 1 | deterministic operator | partition → temporary collector after worker | compact ledger + compact driver (adapter requires) | parallel worker reduces encoder before dispatcher | layered emitter (transport) + buffer (nested patch) |\n| 2 | elastic packet | queue"
+      },
+      {
+        "turn": 2,
+        "ok": true,
+        "messages": 6,
+        "prompt_tokens": 3320,
+        "prompt_delta": 629,
+        "cached_tokens": 2818,
+        "evaluated_tokens": 502,
+        "ttft_s": 0.405,
+        "prefill_tps": 1294.148,
+        "decode_tps": 137.339,
+        "ttc_s": 1.3255,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21042.6,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session a7c953a92e31 — Corpus Summary\n\nThis corpus contains **5 sections** with **4 statements each** (20 total), following a consistent template:\n\n## Per-Section Pattern\n\n| Slot | Template |\n|---|---|\n| 1 | \"Section X.Y documents how **[A]** handles **[B]** after each **[C]**\" |\n| 2 | \"In section X, **[D]** is described together with **[E]** that **[F]** requires\" |\n| 3 | \"According to **[G]**, a **[H]** reduces"
+      },
+      {
+        "turn": 3,
+        "ok": true,
+        "messages": 8,
+        "prompt_tokens": 3949,
+        "prompt_delta": 629,
+        "cached_tokens": 3447,
+        "evaluated_tokens": 502,
+        "ttft_s": 0.4062,
+        "prefill_tps": 1290.82,
+        "decode_tps": 137.104,
+        "ttc_s": 1.328,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21042.6,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session cdbba01fa499 — Corpus Summary\n\n**5 sections, 4 statements each (20 total).** Each section uses four distinct sentence templates drawn from a fixed set:\n\n| Template | Example (Section 1) |\n|---|---|\n| **\"Section X.Y documents how…\"** | partition → temporary collector after worker |\n| **\"In section X, … is described together with…\"** | compact ledger + compact driver (adapter requires) |\n| **\"According to…\"** | parallel worker reduces encoder before dispatcher |\n| **\"Each … keeps one… for… and one"
+      },
+      {
+        "turn": 4,
+        "ok": true,
+        "messages": 10,
+        "prompt_tokens": 4578,
+        "prompt_delta": 629,
+        "cached_tokens": 4076,
+        "evaluated_tokens": 502,
+        "ttft_s": 0.4094,
+        "prefill_tps": 1278.004,
+        "decode_tps": 161.311,
+        "ttc_s": 1.1913,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21042.6,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session e8e34cd4c0f7 — Corpus Summary\n\n**5 sections, 4 statements each (20 total).**\n\n## Sentence Templates Used\n\n| # | Template | Purpose |\n|---|---|---|\n| 1 | \"Section X.Y documents how **[A]** handles **[B]** after each **[C]**\" | Operational relationship |\n| 2 | \"In section X, **[D]** is described together with **[E]** that **[F]** requires\" | Component pairing |\n| 3 | \"According to **[G]**, a **[H]** reduces **[I"
+      },
+      {
+        "turn": 5,
+        "ok": true,
+        "messages": 12,
+        "prompt_tokens": 5207,
+        "prompt_delta": 629,
+        "cached_tokens": 4705,
+        "evaluated_tokens": 502,
+        "ttft_s": 0.4062,
+        "prefill_tps": 1290.157,
+        "decode_tps": 181.715,
+        "ttc_s": 1.0988,
+        "completion_tokens": 128,
+        "finish_reason": "length",
+        "vram_peak": 21042.6,
+        "error_class": null,
+        "error_message": null,
+        "assistant_text": "# Session 15c6f5f8a818 — Corpus Summary\n\n**5 sections, 4 statements each (20 total).**\n\n## Sentence Templates\n\n| Template | Example (Sec 1) |\n|---|---|\n| \"Section X.Y documents how **[A]** handles **[B]** after each **[C]**\" | partition → temporary collector after worker |\n| \"In section X, **[D]** is described together with **[E]** that **[F]** requires\" | compact ledger + compact driver (adapter requires) |\n| \"According to **[G]**, a **[H"
+      }
+    ]
+  },
+  "aggregates": {
+    "baseline_context": null,
+    "max_ok_context": null,
+    "max_tested_context": null,
+    "first_failure": null,
+    "clamped_points": [],
+    "total_duration_s": 17.07,
+    "niah_accuracy_by_context": {},
+    "niah_accuracy_at_end": {}
+  },
+  "notes": [
+    "Prompt-cache busting: every request carries a unique leading salt; cached_tokens/cache_n is reported per run."
+  ],
+  "interrupted": false,
+  "complete": true
+}

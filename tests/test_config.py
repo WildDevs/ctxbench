@@ -187,3 +187,62 @@ def test_ordered_contexts_modes():
     assert cfg.ordered_contexts() == [8192, 2048, 1024]
     cfg.run.order = "ascending"
     assert cfg.ordered_contexts() == [1024, 2048, 8192]
+
+
+def test_clamp_to_window_default_and_override():
+    from ctxbench.config import bench_config_from_dict, default_config
+
+    cfg = default_config()
+    assert cfg.run.clamp_to_window is True
+    off = bench_config_from_dict({"run": {"clamp_to_window": False}})
+    assert off.run.clamp_to_window is False
+    assert off.fingerprint() != cfg.fingerprint()
+
+
+def test_warm_and_multiturn_sections_are_parsed():
+    from ctxbench.config import bench_config_from_dict
+
+    cfg = bench_config_from_dict(
+        {
+            "warm": {"repetitions": 3},
+            "multiturn": {"turns": 4, "start_tokens": 1024, "turn_tokens": 256, "max_tokens": 64},
+        }
+    )
+    assert cfg.warm.repetitions == 3
+    assert cfg.multiturn.turns == 4
+    assert cfg.multiturn.start_tokens == 1024
+    assert cfg.multiturn.turn_tokens == 256
+    assert cfg.multiturn.max_tokens == 64
+    public = cfg.to_public_dict()
+    assert public["warm"]["repetitions"] == 3
+    assert public["multiturn"]["turns"] == 4
+
+
+def test_mode_flags_warm_and_multiturn():
+    import pytest
+
+    from ctxbench.config import apply_mode_flags, default_config
+    from ctxbench.errors import ConfigError
+
+    cfg = default_config()
+    apply_mode_flags(cfg, warm_cache=True)
+    assert cfg.mode == "warm_cache"
+    cfg2 = default_config()
+    apply_mode_flags(cfg2, multi_turn=True)
+    assert cfg2.mode == "multiturn"
+    with pytest.raises(ConfigError):
+        apply_mode_flags(default_config(), warm_cache=True, multi_turn=True)
+    with pytest.raises(ConfigError):
+        apply_mode_flags(default_config(), niah_only=True, warm_cache=True)
+
+
+def test_invalid_mode_is_rejected():
+    import pytest
+
+    from ctxbench.config import bench_config_from_dict
+    from ctxbench.errors import ConfigError
+
+    with pytest.raises(ConfigError):
+        bench_config_from_dict({"mode": "warm"})
+    assert bench_config_from_dict({"mode": "warm_cache"}).mode == "warm_cache"
+    assert bench_config_from_dict({"mode": "multiturn"}).mode == "multiturn"

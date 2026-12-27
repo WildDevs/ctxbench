@@ -119,6 +119,38 @@ def _key_findings(results: dict[str, Any]) -> list[str]:
     ok_points = [p for p in points if p.get("ok")]
     findings: list[str] = []
     backend = results.get("backend") or {}
+    mode = (results.get("config") or {}).get("mode")
+    if mode == "warm_cache":
+        rows = (results.get("warm") or {}).get("rows") or []
+        findings.append(
+            f"Warm-cache mode: {len(rows)} context(s) measured (one cold request, then identical warm"
+            " request(s) with the same prompt)."
+        )
+        for row in rows:
+            cold, warm = row.get("cold") or {}, row.get("warm") or {}
+            findings.append(
+                f"{row.get('context')}: cold TTFT {_num(cold.get('ttft_s'))} s, warm TTFT"
+                f" {_num(warm.get('ttft_s'))} s ({row.get('ttft_speedup') or '-'}x), cached tokens"
+                f" {_int(warm.get('cached_tokens'))} of {_int(warm.get('prompt_tokens'))}."
+            )
+        return findings
+    if mode == "multiturn":
+        turns = (results.get("multiturn") or {}).get("turns") or []
+        ok_turns = [t for t in turns if t.get("ok")]
+        findings.append(f"Multi-turn mode: {len(ok_turns)}/{len(turns)} turns ok.")
+        if turns:
+            first, last = turns[0], turns[-1]
+            findings.append(
+                f"Context grew from {_int(first.get('prompt_tokens'))} to"
+                f" {_int(last.get('prompt_tokens'))} tokens over {len(turns)} turns."
+            )
+            first_ttft = next((t.get("ttft_s") for t in turns if t.get("ttft_s") is not None), None)
+            last_ttft = next((t.get("ttft_s") for t in reversed(turns) if t.get("ttft_s") is not None), None)
+            if first_ttft is not None:
+                findings.append(
+                    f"TTFT {_num(first_ttft)} s at the first turn, {_num(last_ttft)} s at the last turn."
+                )
+        return findings
     if points:
         findings.append(
             f"Measured {len(ok_points)}/{len(points)} configured prompt lengths successfully on"
@@ -166,6 +198,17 @@ def _key_findings(results: dict[str, Any]) -> list[str]:
         )
     else:
         findings.append("No silent prompt truncation detected (reported prompt tokens matched the targets).")
+    clamped = [p for p in points if p.get("clamped")]
+    if clamped:
+        parts = []
+        for point in clamped:
+            target = int(point["prompt_target_tokens"])
+            reserved = point.get("reserved_tokens") or (int(point["context_tokens"]) - target)
+            parts.append(
+                f"{format_context_len(point['context_tokens'])} -> {target:,} prompt tokens"
+                f" ({int(reserved):,} reserved for the response)"
+            )
+        findings.append("Context-window clamp active: " + "; ".join(parts) + ".")
     first_failure = results.get("aggregates", {}).get("first_failure")
     if first_failure:
         findings.append(
@@ -344,8 +387,66 @@ def _methodology_section(results: dict[str, Any]) -> list[str]:
         "- **Failures**: errors are classified (OOM, context overflow, timeout, server crash, ...) and recorded;"
         " a failed point never aborts the sweep."
     )
+    if methodology.get("clamp_to_window") is None:
+        lines.append(
+            "- **Window clamp**: not recorded (the run predates this option; prompts were sent at the"
+            " requested length)."
+        )
+    else:
+        lines.append(
+            "- **Window clamp**: "
+            + ("on" if methodology.get("clamp_to_window") else "off")
+            + " - "
+            + str(methodology.get("prompt_reserve") or "disabled: the requested context length is used as prompt target")
+        )
+    warm_meta = methodology.get("warm") or {}
+    if warm_meta:
+        lines.append(
+            f"- **Warm-cache mode**: per context one cold request followed by {warm_meta.get('repetitions')}"
+            " identical warm request(s) with the same prompt and salt; cached_tokens/cache_n are reported"
+            " by the backend."
+        )
+    mt_meta = methodology.get("multiturn") or {}
+    if mt_meta:
+        lines.append(
+            f"- **Multi-turn mode**: {mt_meta.get('turns')} turns, start context ~{mt_meta.get('start_tokens')}"
+            f" tokens, +{mt_meta.get('turn_tokens')} tokens per turn, {mt_meta.get('max_tokens')} decode tokens"
+            " per turn; the conversation is rebuilt from the checkpoint on resume."
+        )
     lines.append("")
     return lines
+
+
+def _prompt_cell(point: dict[str, Any]) -> str:
+    """Reported prompt tokens over the prompt target (clamped target when the window clamp is on)."""
+    target = point.get("prompt_target_tokens")
+    shown = int(target) if target is not None else int(point["context_tokens"])
+    text = f"{_int(_stat(point, 'prompt_tokens'))} / {shown:,}"
+    if point.get("clamped"):
+        text += " *"
+    return text
+
+
+def _clamp_note(points: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for point in points:
+        target = point.get("prompt_target_tokens")
+        if target is None:
+            continue
+        clamped_by = int(point["context_tokens"]) - int(target)
+        reserved = point.get("reserved_tokens") or clamped_by
+        slack = int(point.get("context_slack_tokens") or 0)
+        parts.append(
+            f"{format_context_len(point['context_tokens'])}: prompt {int(target):,} tokens"
+            f" ({clamped_by:,} below the requested length), {int(reserved):,} reserved for the response"
+            + (f" plus {slack} runtime slack" if slack else "")
+        )
+    return (
+        "\\* Clamped to the context window (run.clamp_to_window): "
+        + "; ".join(parts)
+        + ". The reported prompt tokens are compared with the clamped target, not with the requested"
+        " context length."
+    )
 
 
 def _results_table(points: list[dict[str, Any]]) -> list[str]:
@@ -368,7 +469,7 @@ def _results_table(points: list[dict[str, Any]]) -> list[str]:
         rows.append(
             [
                 format_context_len(point["context_tokens"]),
-                f"{_int(_stat(point, 'prompt_tokens'))} / {_int(point['context_tokens'])}",
+                _prompt_cell(point),
                 f"{_num(_stat(point, 'ttft_s'))} ({_num(_stat(point, 'ttft_s', 'p95'))})" if point.get("ok") else "-",
                 _num(_stat(point, "prefill_tps"), 0),
                 _num(_stat(point, "decode_tps"), 1),
@@ -380,7 +481,12 @@ def _results_table(points: list[dict[str, Any]]) -> list[str]:
                 _fmt_duration(point.get("context_total_s")),
             ]
         )
-    return [f"## Speed results (decode length {points[0]['decode_tokens'] if points else '-'} tokens)", "", _table(headers, rows), ""]
+    lines = [f"## Speed results (decode length {points[0]['decode_tokens'] if points else '-'} tokens)", "", _table(headers, rows), ""]
+    clamped = [p for p in points if p.get("clamped")]
+    if clamped:
+        lines.append(_clamp_note(clamped))
+        lines.append("")
+    return lines
 
 
 def _timing_section(results: dict[str, Any]) -> list[str]:
@@ -483,7 +589,8 @@ def _retention_section(results: dict[str, Any]) -> list[str]:
         total = point.get("runs_with_prompt_len")
         limit_text = "-"
         if limit:
-            limit_text = "exceeds" if point["context_tokens"] > limit else "within"
+            effective = int(point.get("prompt_target_tokens") or point["context_tokens"])
+            limit_text = "exceeds" if effective > limit else "within"
         rows.append(
             [
                 format_context_len(point["context_tokens"]),
@@ -602,6 +709,119 @@ def _kv_section(results: dict[str, Any]) -> list[str]:
         total_mb = ctx * float(kv) / 1e6
         rows.append([format_context_len(ctx), f"{total_mb:,.1f} MB"])
     lines.append(_table(["Context", "Estimated KV cache"], rows))
+    lines.append("")
+    return lines
+
+
+def _warm_section(results: dict[str, Any]) -> list[str]:
+    warm = results.get("warm") or {}
+    if not warm.get("enabled"):
+        return []
+    rows = warm.get("rows") or []
+    lines = ["## Warm cache (prompt-cache reuse)", ""]
+    if not rows:
+        lines.append("Warm-cache mode recorded no requests.")
+        lines.append("")
+        return lines
+    lines.append(
+        "One cold request per context (unique salt), then identical warm request(s) with the same"
+        " prompt. Cached tokens are what the backend reports as served from its prompt cache."
+    )
+    lines.append("")
+    table_rows: list[list[str]] = []
+    for row in rows:
+        cold, warm_row = row.get("cold") or {}, row.get("warm") or {}
+        name = format_context_len(row["context_tokens"])
+        target = row.get("prompt_target_tokens")
+        if row.get("clamped") and target is not None:
+            name += f" ({int(target):,} prompt)"
+        table_rows.append(
+            [
+                name,
+                _num(cold.get("ttft_s")),
+                _num(warm_row.get("ttft_s")),
+                f"{row['ttft_speedup']:.2f}x" if row.get("ttft_speedup") else "-",
+                _int(warm_row.get("cached_tokens")),
+                _int(warm_row.get("evaluated_tokens")),
+                _num(warm_row.get("prefill_tps"), 0),
+                _num(warm_row.get("decode_tps"), 1),
+                _num(warm_row.get("ttc_s")),
+                str(cold.get("error_class") or warm_row.get("error_class") or "-"),
+            ]
+        )
+    lines.append(
+        _table(
+            [
+                "Context",
+                "Cold TTFT s",
+                "Warm TTFT s",
+                "TTFT speedup",
+                "Cached tokens",
+                "Evaluated tokens",
+                "Warm prefill tok/s",
+                "Warm decode tok/s",
+                "Warm TTC s",
+                "Error",
+            ],
+            table_rows,
+        )
+    )
+    lines.append("")
+    return lines
+
+
+def _multiturn_section(results: dict[str, Any]) -> list[str]:
+    mt = results.get("multiturn") or {}
+    if not mt.get("enabled"):
+        return []
+    turns = mt.get("turns") or []
+    cfg = mt.get("config") or {}
+    lines = ["## Multi-turn conversation", ""]
+    if cfg:
+        lines.append(
+            f"{len(turns)} of {cfg.get('turns', '?')} planned turns measured; start context"
+            f" ~{cfg.get('start_tokens')} tokens, +{cfg.get('turn_tokens')} tokens per turn,"
+            f" {cfg.get('max_tokens')} decode tokens per turn. Prompt tokens are reported by the"
+            " backend (multi-turn lengths are nominal, not exact targets)."
+        )
+        lines.append("")
+    if not turns:
+        lines.append("Multi-turn mode recorded no turns.")
+        lines.append("")
+        return lines
+    table_rows: list[list[str]] = []
+    for turn in turns:
+        table_rows.append(
+            [
+                str(int(turn.get("turn") or 0) + 1),
+                _int(turn.get("prompt_tokens")),
+                _int(turn.get("prompt_delta")),
+                _num(turn.get("ttft_s")),
+                _int(turn.get("cached_tokens")),
+                _int(turn.get("evaluated_tokens")),
+                _num(turn.get("prefill_tps"), 0),
+                _num(turn.get("decode_tps"), 1),
+                _num(turn.get("ttc_s")),
+                "ok" if turn.get("ok") else f"FAIL ({turn.get('error_class')})",
+            ]
+        )
+    lines.append(
+        _table(
+            [
+                "Turn",
+                "Context tokens",
+                "+ tokens",
+                "TTFT s",
+                "Cached",
+                "Evaluated",
+                "Prefill tok/s",
+                "Decode tok/s",
+                "TTC s",
+                "Status",
+            ],
+            table_rows,
+        )
+    )
     lines.append("")
     return lines
 
@@ -828,7 +1048,7 @@ def _files_section() -> list[str]:
         "- `results-short.md` - compact results table, key findings and total benchmark time",
         "- `results.md` - the standard report (identical copy: `report.md`)",
         "- `results-full.md` - this file: per-point statistics, every run, every NIAH trial, configuration",
-        "- `results.json` - full results document (metadata, timing, points, stats, NIAH, aggregates)",
+        "- `results.json` - full results document (metadata, timing, points, stats, NIAH, warm cache, multi-turn, aggregates)",
         "- `runs.csv` - one row per run (warm-up and measured, including failures)",
         "- `summary.csv` - one row per measurement point (medians, success rate)",
         "- `niah.csv` / `niah.json` - NIAH trials and aggregates",
@@ -868,6 +1088,8 @@ def render_short(results: dict[str, Any]) -> str:
             f"NIAH: {_pct(overall.get('accuracy'))} ({overall.get('passed')}/{overall.get('scored')} trials)."
         )
         lines.append("")
+    lines += _warm_section(results)
+    lines += _multiturn_section(results)
     headers = ["Context", "TTFT s", "Prefill tok/s", "Decode tok/s", "Decode vs base", "TTC s", "Block time", "NIAH"]
     niah_by_ctx = {
         int(row["context_tokens"]): row for row in (niah.get("by_context") or []) if row.get("context_tokens") is not None
@@ -952,6 +1174,8 @@ def render_markdown(results: dict[str, Any], chart_rel: dict[str, str] | None = 
     primary_points = _primary_points(results)
     if primary_points:
         lines += _results_table(primary_points)
+    lines += _warm_section(results)
+    lines += _multiturn_section(results)
     lines += _decode_length_section(results)
     lines += _retention_section(results)
     lines += _failure_section(results)
@@ -991,6 +1215,8 @@ def render_full(results: dict[str, Any], chart_rel: dict[str, str] | None = None
     primary_points = _primary_points(results)
     if primary_points:
         lines += _results_table(primary_points)
+    lines += _warm_section(results)
+    lines += _multiturn_section(results)
     lines += _decode_length_section(results)
     lines += _full_stats_section(results)
     lines += _retention_section(results)

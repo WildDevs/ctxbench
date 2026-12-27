@@ -1,0 +1,1159 @@
+{
+  "schema_version": 1,
+  "meta": {
+    "run_nonce": "04bf80f4",
+    "schema_version": 1,
+    "tool_version": "1.0.0",
+    "config_fingerprint": "9a74d4f0",
+    "name": "strata-qwen4-35b-a3b-ud-q4_k_xl-9a74d4f0",
+    "created_at": "2026-12-28T00:10:42+0100",
+    "updated_at": "2026-12-28T00:34:58+0100",
+    "system_profile": {
+      "hostname": "skynet",
+      "os": {
+        "system": "Linux",
+        "release": "7.4.0-2-cachyos",
+        "distro": "CachyOS",
+        "machine": "x86_64"
+      },
+      "python": "3.12.16",
+      "tool_version": "1.0.0",
+      "cpu": {
+        "model": "AMD Ryzen 9 7900X3D 12-Core Processor",
+        "physical_cores": 12,
+        "logical_cores": 24,
+        "freq_max_mhz": 5663.303,
+        "governor": "powersave"
+      },
+      "memory_total_mb": 66573.4,
+      "gpus": [
+        {
+          "name": "Advanced Micro Devices, Inc. [AMD/ATI] Raphael [Radeon 610M]",
+          "vendor": "AMD",
+          "vram_total_mb": 536.9,
+          "pci": "0000:14:00.0",
+          "api": "ROCm/HIP"
+        },
+        {
+          "name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]",
+          "vendor": "AMD",
+          "vram_total_mb": 21458.1,
+          "pci": "0000:03:00.0",
+          "api": "ROCm/HIP"
+        }
+      ],
+      "gpu_runtime": {
+        "rocm_version": "10.2.0",
+        "selected_monitor": "amd_sysfs (Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M])"
+      },
+      "power": {
+        "rapl_available": false,
+        "rapl_reason": "RAPL energy counter not readable (Permission denied)",
+        "gpu_power_source": "amdgpu hwmon power1_average"
+      },
+      "packages": {
+        "numpy": "2.5.5",
+        "matplotlib": "3.11.2",
+        "requests": "2.34.2",
+        "psutil": "7.2.2",
+        "yaml": "6.0.5"
+      },
+      "sampling": {
+        "interval_s": 0.05,
+        "target_hz": 20.0
+      }
+    },
+    "backend_profile": {
+      "backend": "strata",
+      "base_url": "http://127.0.0.1:47831/v1",
+      "engine_url": "http://127.0.0.1:18500",
+      "model": "qwen4-35b-a3b-ud-q4_k_xl",
+      "version": "0.1.94-linux-x86_64-hip-rx7900",
+      "context_limit": 1048576,
+      "context_limit_source": "http://127.0.0.1:47831/v1/models context_length",
+      "context_slack_tokens": 8,
+      "model_loaded": true,
+      "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+      "native_context": null,
+      "rope_scaling": null,
+      "kv_bytes_per_token": null,
+      "kv_estimate_source": "KV parameters unknown (set backend.model_info in config or use a runtime that reports them)",
+      "kv_cache_type": "int8",
+      "kv_resident_tokens": "32768",
+      "prefill_batch": "4096",
+      "speculative_depth": "3",
+      "max_context_arg": "1048576",
+      "server_args": [
+        "--serve",
+        "--pack",
+        "/mnt/FireCuda_530/AI Models/packs/qwen4-35b-a3b-ud-q4_k_xl",
+        "--native",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+        "--native-dense-gguf",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+        "--ple-gguf",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "--expert-profile",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/expert-profile-40x256.bin",
+        "--expert-cache",
+        "auto",
+        "--prefill",
+        "4096",
+        "--kv",
+        "int8",
+        "--max-context",
+        "1048576",
+        "--kv-resident",
+        "32768",
+        "--vram-reserve-mib",
+        "1024",
+        "--mtp",
+        "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/mtp-rt",
+        "--spec",
+        "3",
+        "--spec-min-p",
+        "0.5"
+      ],
+      "tokenizer": "strata engine http://127.0.0.1:18500/v1/tokenize",
+      "notes": [
+        "KV cache type: int8 (from engine args)",
+        "Engine /health reports loaded=True, max_context=1048576"
+      ]
+    },
+    "methodology": {
+      "repetitions": 1,
+      "warmup": 1,
+      "order": "ascending",
+      "order_rationale": "small-to-large exposes capacity limits early and leaves the small, fast points least affected by sustained load",
+      "clamp_to_window": true,
+      "prompt_reserve": "when clamp_to_window is true the prompt target is min(context, context_limit - response_tokens): a speed point reserves its decode_tokens, a NIAH trial reserves niah.max_tokens, so the response always fits into the context window",
+      "warm": {
+        "repetitions": 1
+      },
+      "multiturn": {
+        "turns": 6,
+        "start_tokens": 2048,
+        "turn_tokens": 512,
+        "max_tokens": 128
+      },
+      "seed": 42,
+      "temperature": 0.0,
+      "ignore_eos": true,
+      "cache_busting": "salt",
+      "run_nonce": "04bf80f4",
+      "salt_derivation": "blake2b(seed:run_nonce:context:decode:phase:rep) - a fresh run draws a new nonce so the runtime cache starts cold; resume keeps it",
+      "sample_interval_s": 0.05,
+      "sample_target_hz": 20.0,
+      "prompt_build_method": "tokenizer",
+      "tokenizer": "exact",
+      "template_delta_tokens": 23,
+      "template_delta_consistent": true,
+      "template_probes": [
+        {
+          "content_tokens": 1,
+          "reported_prompt_tokens": 24,
+          "delta": 23
+        },
+        {
+          "content_tokens": 73,
+          "reported_prompt_tokens": 96,
+          "delta": 23
+        }
+      ],
+      "context_definition": "total prompt tokens reported by the backend (1K = 1024, 1M = 1048576)",
+      "ttft_definition": "client-observed time from request send to first generated token",
+      "prefill_definition": "server-reported prompt evaluation time when available, else TTFT; cached tokens excluded",
+      "decode_definition": "server-reported generation time when available, else first-to-last streamed token interval with completion_tokens-1 tokens",
+      "ttc_definition": "client-observed time from request send to final streamed chunk",
+      "statistics": "median, p95 (linear interpolation), sample std (n-1), min, max over successful measured repetitions",
+      "success_rate_definition": "successful measured repetitions divided by configured repetitions",
+      "niah": {
+        "enabled": true,
+        "positions": [
+          0.5
+        ],
+        "max_tokens": 64,
+        "repetitions": 1,
+        "passphrase": "emerald-cipher-9269",
+        "scoring": "case-insensitive substring match of the passphrase in the final answer"
+      }
+    },
+    "calibration": {
+      "tokenizer_available": true,
+      "template_delta_tokens": 23,
+      "template_delta_consistent": true,
+      "probes": [
+        {
+          "content_tokens": 1,
+          "reported_prompt_tokens": 24,
+          "delta": 23
+        },
+        {
+          "content_tokens": 73,
+          "reported_prompt_tokens": 96,
+          "delta": 23
+        }
+      ]
+    },
+    "argv": [
+      ".venv/bin/ctxbench",
+      "--config",
+      "/home/ray/.hermes/cache/scratch/ctxbench_1m_test.yaml",
+      "--timeout-s",
+      "3600"
+    ],
+    "hostname": "skynet",
+    "notes": [
+      "Prompt-cache busting: every request carries a unique leading salt; cached_tokens/cache_n is reported per run."
+    ],
+    "timing": {
+      "started_at": "2026-12-28T00:10:42+0100",
+      "finished_at": "2026-12-28T00:34:58+0100",
+      "session_duration_s": 1456.11,
+      "cumulative_duration_s": 1456.11,
+      "sessions": 1,
+      "scope": "sweep loop: per-context preflight, warm-ups, measured repetitions and NIAH trials; excludes backend startup, tokenizer/template calibration and report generation"
+    }
+  },
+  "config": {
+    "mode": "full",
+    "run": {
+      "name": null,
+      "output_dir": "results",
+      "contexts": [
+        1048576
+      ],
+      "repetitions": 1,
+      "warmup": 1,
+      "decode_tokens": [
+        128
+      ],
+      "order": "ascending",
+      "seed": 42,
+      "temperature": 0.0,
+      "timeout_s": 3600.0,
+      "cache_busting": "salt",
+      "ignore_eos": true,
+      "preflight": true,
+      "sample_interval_s": 0.05,
+      "skip_larger_after_capacity_failure": false,
+      "early_stop_retries": 2,
+      "clamp_to_window": true
+    },
+    "warm": {
+      "repetitions": 1
+    },
+    "multiturn": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "niah": {
+      "enabled": true,
+      "positions": [
+        0.5
+      ],
+      "max_tokens": 64,
+      "repetitions": 1,
+      "passphrase": null
+    },
+    "backend": {
+      "name": "strata",
+      "model": "qwen4-35b-a3b-ud-q4_k_xl",
+      "base_url": null,
+      "engine_url": null,
+      "api_key_env": null,
+      "api_key_configured": false,
+      "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+      "native_context": null,
+      "rope_scaling": null,
+      "extra_body": {
+        "reasoning_effort": "none"
+      },
+      "manage": false,
+      "command": null,
+      "server_args": [],
+      "ready_timeout_s": 900.0,
+      "model_info": null,
+      "options": {}
+    },
+    "system": {
+      "gpu_index": null
+    }
+  },
+  "system": {
+    "hostname": "skynet",
+    "os": {
+      "system": "Linux",
+      "release": "7.4.0-2-cachyos",
+      "distro": "CachyOS",
+      "machine": "x86_64"
+    },
+    "python": "3.12.16",
+    "tool_version": "1.0.0",
+    "cpu": {
+      "model": "AMD Ryzen 9 7900X3D 12-Core Processor",
+      "physical_cores": 12,
+      "logical_cores": 24,
+      "freq_max_mhz": 5663.303,
+      "governor": "powersave"
+    },
+    "memory_total_mb": 66573.4,
+    "gpus": [
+      {
+        "name": "Advanced Micro Devices, Inc. [AMD/ATI] Raphael [Radeon 610M]",
+        "vendor": "AMD",
+        "vram_total_mb": 536.9,
+        "pci": "0000:14:00.0",
+        "api": "ROCm/HIP"
+      },
+      {
+        "name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]",
+        "vendor": "AMD",
+        "vram_total_mb": 21458.1,
+        "pci": "0000:03:00.0",
+        "api": "ROCm/HIP"
+      }
+    ],
+    "gpu_runtime": {
+      "rocm_version": "10.2.0",
+      "selected_monitor": "amd_sysfs (Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M])"
+    },
+    "power": {
+      "rapl_available": false,
+      "rapl_reason": "RAPL energy counter not readable (Permission denied)",
+      "gpu_power_source": "amdgpu hwmon power1_average"
+    },
+    "packages": {
+      "numpy": "2.5.5",
+      "matplotlib": "3.11.2",
+      "requests": "2.34.2",
+      "psutil": "7.2.2",
+      "yaml": "6.0.5"
+    },
+    "sampling": {
+      "interval_s": 0.05,
+      "target_hz": 20.0
+    }
+  },
+  "backend": {
+    "backend": "strata",
+    "base_url": "http://127.0.0.1:47831/v1",
+    "engine_url": "http://127.0.0.1:18500",
+    "model": "qwen4-35b-a3b-ud-q4_k_xl",
+    "version": "0.1.94-linux-x86_64-hip-rx7900",
+    "context_limit": 1048576,
+    "context_limit_source": "http://127.0.0.1:47831/v1/models context_length",
+    "context_slack_tokens": 8,
+    "model_loaded": true,
+    "quantization": "UD-Q4_K_XL trunk, KV cache int8",
+    "native_context": null,
+    "rope_scaling": null,
+    "kv_bytes_per_token": null,
+    "kv_estimate_source": "KV parameters unknown (set backend.model_info in config or use a runtime that reports them)",
+    "kv_cache_type": "int8",
+    "kv_resident_tokens": "32768",
+    "prefill_batch": "4096",
+    "speculative_depth": "3",
+    "max_context_arg": "1048576",
+    "server_args": [
+      "--serve",
+      "--pack",
+      "/mnt/FireCuda_530/AI Models/packs/qwen4-35b-a3b-ud-q4_k_xl",
+      "--native",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+      "--native-dense-gguf",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/trunk40.gguf",
+      "--ple-gguf",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+      "--expert-profile",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/expert-profile-40x256.bin",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "4096",
+      "--kv",
+      "int8",
+      "--max-context",
+      "1048576",
+      "--kv-resident",
+      "32768",
+      "--vram-reserve-mib",
+      "1024",
+      "--mtp",
+      "/mnt/FireCuda_530/AI Models/models/qwen4-35b-a3b/mtp-rt",
+      "--spec",
+      "3",
+      "--spec-min-p",
+      "0.5"
+    ],
+    "tokenizer": "strata engine http://127.0.0.1:18500/v1/tokenize",
+    "notes": [
+      "KV cache type: int8 (from engine args)",
+      "Engine /health reports loaded=True, max_context=1048576"
+    ]
+  },
+  "methodology": {
+    "repetitions": 1,
+    "warmup": 1,
+    "order": "ascending",
+    "order_rationale": "small-to-large exposes capacity limits early and leaves the small, fast points least affected by sustained load",
+    "clamp_to_window": true,
+    "prompt_reserve": "when clamp_to_window is true the prompt target is min(context, context_limit - response_tokens): a speed point reserves its decode_tokens, a NIAH trial reserves niah.max_tokens, so the response always fits into the context window",
+    "warm": {
+      "repetitions": 1
+    },
+    "multiturn": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "seed": 42,
+    "temperature": 0.0,
+    "ignore_eos": true,
+    "cache_busting": "salt",
+    "run_nonce": "04bf80f4",
+    "salt_derivation": "blake2b(seed:run_nonce:context:decode:phase:rep) - a fresh run draws a new nonce so the runtime cache starts cold; resume keeps it",
+    "sample_interval_s": 0.05,
+    "sample_target_hz": 20.0,
+    "prompt_build_method": "tokenizer",
+    "tokenizer": "exact",
+    "template_delta_tokens": 23,
+    "template_delta_consistent": true,
+    "template_probes": [
+      {
+        "content_tokens": 1,
+        "reported_prompt_tokens": 24,
+        "delta": 23
+      },
+      {
+        "content_tokens": 73,
+        "reported_prompt_tokens": 96,
+        "delta": 23
+      }
+    ],
+    "context_definition": "total prompt tokens reported by the backend (1K = 1024, 1M = 1048576)",
+    "ttft_definition": "client-observed time from request send to first generated token",
+    "prefill_definition": "server-reported prompt evaluation time when available, else TTFT; cached tokens excluded",
+    "decode_definition": "server-reported generation time when available, else first-to-last streamed token interval with completion_tokens-1 tokens",
+    "ttc_definition": "client-observed time from request send to final streamed chunk",
+    "statistics": "median, p95 (linear interpolation), sample std (n-1), min, max over successful measured repetitions",
+    "success_rate_definition": "successful measured repetitions divided by configured repetitions",
+    "niah": {
+      "enabled": true,
+      "positions": [
+        0.5
+      ],
+      "max_tokens": 64,
+      "repetitions": 1,
+      "passphrase": "emerald-cipher-9269",
+      "scoring": "case-insensitive substring match of the passphrase in the final answer"
+    }
+  },
+  "points": [
+    {
+      "point_id": "1048576:128",
+      "context": "1M",
+      "context_tokens": 1048576,
+      "decode_tokens": 128,
+      "planned_reps": 1,
+      "attempted_reps": 1,
+      "warmup_attempts": 1,
+      "successful_reps": 1,
+      "success_rate": 1.0,
+      "status": "ok",
+      "ok": true,
+      "error_classes": {},
+      "stats": {
+        "ttft_s": {
+          "n": 1,
+          "median": 484.2811,
+          "mean": 484.2811,
+          "p95": 484.2811,
+          "std": 0.0,
+          "min": 484.2811,
+          "max": 484.2811
+        },
+        "prefill_s": {
+          "n": 1,
+          "median": 483.7234,
+          "mean": 483.7234,
+          "p95": 483.7234,
+          "std": 0.0,
+          "min": 483.7234,
+          "max": 483.7234
+        },
+        "prefill_tps": {
+          "n": 1,
+          "median": 2167.433,
+          "mean": 2167.433,
+          "p95": 2167.433,
+          "std": 0.0,
+          "min": 2167.433,
+          "max": 2167.433
+        },
+        "decode_s": {
+          "n": 1,
+          "median": 1.5632,
+          "mean": 1.5632,
+          "p95": 1.5632,
+          "std": 0.0,
+          "min": 1.5632,
+          "max": 1.5632
+        },
+        "decode_tps": {
+          "n": 1,
+          "median": 81.883,
+          "mean": 81.883,
+          "p95": 81.883,
+          "std": 0.0,
+          "min": 81.883,
+          "max": 81.883
+        },
+        "client_decode_tps": {
+          "n": 1,
+          "median": 82.941,
+          "mean": 82.941,
+          "p95": 82.941,
+          "std": 0.0,
+          "min": 82.941,
+          "max": 82.941
+        },
+        "ttc_s": {
+          "n": 1,
+          "median": 485.8137,
+          "mean": 485.8137,
+          "p95": 485.8137,
+          "std": 0.0,
+          "min": 485.8137,
+          "max": 485.8137
+        },
+        "prompt_tokens": {
+          "n": 1,
+          "median": 1048438.0,
+          "mean": 1048438.0,
+          "p95": 1048438.0,
+          "std": 0.0,
+          "min": 1048438.0,
+          "max": 1048438.0
+        },
+        "completion_tokens": {
+          "n": 1,
+          "median": 128.0,
+          "mean": 128.0,
+          "p95": 128.0,
+          "std": 0.0,
+          "min": 128.0,
+          "max": 128.0
+        },
+        "cached_tokens": {
+          "n": 1,
+          "median": 0.0,
+          "mean": 0.0,
+          "p95": 0.0,
+          "std": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "prompt_len_error": {
+          "n": 1,
+          "median": 0.0,
+          "mean": 0.0,
+          "p95": 0.0,
+          "std": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "vram_peak": {
+          "n": 1,
+          "median": 21193.9,
+          "mean": 21193.9,
+          "p95": 21193.9,
+          "std": 0.0,
+          "min": 21193.9,
+          "max": 21193.9
+        },
+        "vram_baseline": {
+          "n": 1,
+          "median": 20953.1,
+          "mean": 20953.1,
+          "p95": 20953.1,
+          "std": 0.0,
+          "min": 20953.1,
+          "max": 20953.1
+        },
+        "vram_mean": {
+          "n": 1,
+          "median": 20989.958,
+          "mean": 20989.958,
+          "p95": 20989.958,
+          "std": 0.0,
+          "min": 20989.958,
+          "max": 20989.958
+        },
+        "host_used_peak": {
+          "n": 1,
+          "median": 65324.4,
+          "mean": 65324.4,
+          "p95": 65324.4,
+          "std": 0.0,
+          "min": 65324.4,
+          "max": 65324.4
+        },
+        "host_used_baseline": {
+          "n": 1,
+          "median": 55880.6,
+          "mean": 55880.6,
+          "p95": 55880.6,
+          "std": 0.0,
+          "min": 55880.6,
+          "max": 55880.6
+        },
+        "proc_rss_peak": {
+          "n": 1,
+          "median": 35908.8,
+          "mean": 35908.8,
+          "p95": 35908.8,
+          "std": 0.0,
+          "min": 35908.8,
+          "max": 35908.8
+        },
+        "proc_rss_baseline": {
+          "n": 1,
+          "median": 35904.5,
+          "mean": 35904.5,
+          "p95": 35904.5,
+          "std": 0.0,
+          "min": 35904.5,
+          "max": 35904.5
+        },
+        "gpu_power_mean": {
+          "n": 1,
+          "median": 265.522,
+          "mean": 265.522,
+          "p95": 265.522,
+          "std": 0.0,
+          "min": 265.522,
+          "max": 265.522
+        },
+        "gpu_power_peak": {
+          "n": 1,
+          "median": 409.0,
+          "mean": 409.0,
+          "p95": 409.0,
+          "std": 0.0,
+          "min": 409.0,
+          "max": 409.0
+        },
+        "gpu_temp_peak": {
+          "n": 1,
+          "median": 71.0,
+          "mean": 71.0,
+          "p95": 71.0,
+          "std": 0.0,
+          "min": 71.0,
+          "max": 71.0
+        },
+        "gpu_busy_mean": {
+          "n": 1,
+          "median": 91.984,
+          "mean": 91.984,
+          "p95": 91.984,
+          "std": 0.0,
+          "min": 91.984,
+          "max": 91.984
+        },
+        "cpu_power_mean": null,
+        "cpu_temp_peak": {
+          "n": 1,
+          "median": 73.25,
+          "mean": 73.25,
+          "p95": 73.25,
+          "std": 0.0,
+          "min": 73.25,
+          "max": 73.25
+        },
+        "sample_hz": {
+          "n": 1,
+          "median": 11.5,
+          "mean": 11.5,
+          "p95": 11.5,
+          "std": 0.0,
+          "min": 11.5,
+          "max": 11.5
+        }
+      },
+      "runs": [
+        {
+          "kind": "run",
+          "key": "1048576:128:measure:0",
+          "phase": "measure",
+          "rep": 0,
+          "point_id": "1048576:128",
+          "context_tokens": 1048576,
+          "decode_tokens": 128,
+          "started_at": "2026-12-28T00:19:15+0100",
+          "salt": "fc0650246118",
+          "retries": 0,
+          "build": {
+            "method": "tokenizer",
+            "blocks": 11420,
+            "target_tokens": 1048438,
+            "content_tokens": 1048415,
+            "pad_tokens": null
+          },
+          "prompt_tokens_target": 1048438,
+          "clamped": true,
+          "reserved_tokens": 128,
+          "context_slack_tokens": 8,
+          "context_limit": 1048576,
+          "preflight": {
+            "checked_at": "2026-12-28T00:10:42+0100",
+            "target_prompt_tokens": 1048576,
+            "decode_tokens": 128,
+            "host_available_mb": 11816.4,
+            "host_used_mb": 54757.0,
+            "cpu_temp_c": 54.375,
+            "cpu_freq_mhz": 3975.4509166666667,
+            "cpu_freq_max_mhz": 5663.303,
+            "cpu_governor": "powersave",
+            "gpu": {
+              "vram_total_mb": 21458.1,
+              "vram_used_mb": 21142.1,
+              "gpu_busy_pct": 5,
+              "gpu_temp_c": 50.0,
+              "gpu_temp_junction_c": 58.0,
+              "gpu_power_w": 60.0
+            },
+            "vram_free_mb": 316.0,
+            "other_gpu_processes": [],
+            "warnings": []
+          },
+          "notes": [],
+          "samples": 5588,
+          "sample_hz": 11.5,
+          "duration_s": 485.8702,
+          "vram_baseline": 20953.1,
+          "vram_peak": 21193.9,
+          "vram_mean": 20989.958,
+          "vram_min": 9557.4,
+          "host_used_baseline": 55880.6,
+          "host_used_peak": 65324.4,
+          "host_used_mean": 55561.427,
+          "host_used_min": 53266.4,
+          "host_available_baseline": 10692.8,
+          "host_available_peak": 13307.0,
+          "host_available_mean": 11011.996,
+          "host_available_min": 1249.0,
+          "proc_rss_baseline": 35904.5,
+          "proc_rss_peak": 35908.8,
+          "proc_rss_mean": 34569.324,
+          "proc_rss_min": 20869.3,
+          "gpu_power_baseline": 38.0,
+          "gpu_power_peak": 409.0,
+          "gpu_power_mean": 265.522,
+          "gpu_power_min": 6.0,
+          "gpu_busy_baseline": 4.0,
+          "gpu_busy_peak": 100.0,
+          "gpu_busy_mean": 91.984,
+          "gpu_busy_min": 0.0,
+          "gpu_temp_baseline": 59.0,
+          "gpu_temp_peak": 71.0,
+          "gpu_temp_mean": 65.158,
+          "gpu_temp_min": 50.0,
+          "gpu_temp_junction_baseline": 65.0,
+          "gpu_temp_junction_peak": 91.0,
+          "gpu_temp_junction_mean": 82.683,
+          "gpu_temp_junction_min": 54.0,
+          "cpu_temp_baseline": 65.875,
+          "cpu_temp_peak": 73.25,
+          "cpu_temp_mean": 68.373,
+          "cpu_temp_min": 65.625,
+          "cpu_freq_baseline": 3807.954,
+          "cpu_freq_peak": 4982.512,
+          "cpu_freq_mean": 4129.61,
+          "cpu_freq_min": 3390.256,
+          "vram_total_baseline": 21458.1,
+          "vram_total_peak": 21458.1,
+          "vram_total_mean": 21458.1,
+          "vram_total_min": 21458.1,
+          "prompt_tokens": 1048438,
+          "completion_tokens": 128,
+          "cached_tokens": 0,
+          "reasoning_tokens": 0,
+          "usage_source": "usage",
+          "finish_reason": "length",
+          "ttft_s": 484.2811,
+          "ttc_s": 485.8137,
+          "prefill_s": 483.7234,
+          "prefill_tokens": 1048438,
+          "prefill_tps": 2167.433,
+          "prefill_source": "server",
+          "decode_s": 1.5632,
+          "decode_tokens_measured": 128,
+          "decode_tps": 81.883,
+          "decode_source": "server",
+          "client_decode_tps": 82.941,
+          "prompt_len_error": 0,
+          "prompt_len_ok": true,
+          "truncated": false,
+          "prompt_tokens_expected": 1048438,
+          "decode_target_tokens": 128,
+          "server_timings": {
+            "prompt_ms": 483723.4,
+            "predicted_ms": 1563.2,
+            "prompt_n": 1048438,
+            "predicted_n": 128,
+            "cache_n": 0,
+            "draft_n": 104,
+            "draft_n_accepted": 69,
+            "prompt_per_second": 2167.4,
+            "predicted_per_second": 81.9
+          },
+          "stream": {
+            "chunks": 125,
+            "first_token_is_content": true,
+            "streamed": true
+          },
+          "ok": true,
+          "error_class": null,
+          "error_message": null,
+          "error_status": null,
+          "error_detail": null,
+          "sequence": 2
+        }
+      ],
+      "warmup_runs": [
+        {
+          "kind": "run",
+          "key": "1048576:128:warmup:0",
+          "phase": "warmup",
+          "rep": 0,
+          "point_id": "1048576:128",
+          "context_tokens": 1048576,
+          "decode_tokens": 128,
+          "started_at": "2026-12-28T00:10:42+0100",
+          "salt": "17330204b410",
+          "retries": 0,
+          "build": {
+            "method": "tokenizer",
+            "blocks": 11420,
+            "target_tokens": 1048438,
+            "content_tokens": 1048415,
+            "pad_tokens": null
+          },
+          "prompt_tokens_target": 1048438,
+          "clamped": true,
+          "reserved_tokens": 128,
+          "context_slack_tokens": 8,
+          "context_limit": 1048576,
+          "preflight": {
+            "checked_at": "2026-12-28T00:10:42+0100",
+            "target_prompt_tokens": 1048576,
+            "decode_tokens": 128,
+            "host_available_mb": 11816.4,
+            "host_used_mb": 54757.0,
+            "cpu_temp_c": 54.375,
+            "cpu_freq_mhz": 3975.4509166666667,
+            "cpu_freq_max_mhz": 5663.303,
+            "cpu_governor": "powersave",
+            "gpu": {
+              "vram_total_mb": 21458.1,
+              "vram_used_mb": 21142.1,
+              "gpu_busy_pct": 5,
+              "gpu_temp_c": 50.0,
+              "gpu_temp_junction_c": 58.0,
+              "gpu_power_w": 60.0
+            },
+            "vram_free_mb": 316.0,
+            "other_gpu_processes": [],
+            "warnings": []
+          },
+          "notes": [],
+          "samples": 6400,
+          "sample_hz": 12.55,
+          "duration_s": 509.9221,
+          "vram_baseline": 21142.1,
+          "vram_peak": 21207.2,
+          "vram_mean": 21049.1,
+          "vram_min": 20307.0,
+          "host_used_baseline": 54993.2,
+          "host_used_peak": 57998.1,
+          "host_used_mean": 55390.076,
+          "host_used_min": 54642.9,
+          "host_available_baseline": 11580.3,
+          "host_available_peak": 11930.5,
+          "host_available_mean": 11183.346,
+          "host_available_min": 8575.3,
+          "proc_rss_baseline": 31896.0,
+          "proc_rss_peak": 35904.5,
+          "proc_rss_mean": 35265.208,
+          "proc_rss_min": 31896.0,
+          "gpu_power_baseline": 34.0,
+          "gpu_power_peak": 407.0,
+          "gpu_power_mean": 259.794,
+          "gpu_power_min": 13.0,
+          "gpu_busy_baseline": 5.0,
+          "gpu_busy_peak": 100.0,
+          "gpu_busy_mean": 89.142,
+          "gpu_busy_min": 0.0,
+          "gpu_temp_baseline": 49.0,
+          "gpu_temp_peak": 68.0,
+          "gpu_temp_mean": 63.368,
+          "gpu_temp_min": 43.0,
+          "gpu_temp_junction_baseline": 53.0,
+          "gpu_temp_junction_peak": 90.0,
+          "gpu_temp_junction_mean": 81.68,
+          "gpu_temp_junction_min": 51.0,
+          "cpu_temp_baseline": 58.0,
+          "cpu_temp_peak": 68.625,
+          "cpu_temp_mean": 65.475,
+          "cpu_temp_min": 57.875,
+          "cpu_freq_baseline": 3577.506,
+          "cpu_freq_peak": 5003.514,
+          "cpu_freq_mean": 4085.979,
+          "cpu_freq_min": 3225.068,
+          "vram_total_baseline": 21458.1,
+          "vram_total_peak": 21458.1,
+          "vram_total_mean": 21458.1,
+          "vram_total_min": 21458.1,
+          "prompt_tokens": 1048438,
+          "completion_tokens": 128,
+          "cached_tokens": 0,
+          "reasoning_tokens": 0,
+          "usage_source": "usage",
+          "finish_reason": "length",
+          "ttft_s": 508.168,
+          "ttc_s": 509.8746,
+          "prefill_s": 507.5681,
+          "prefill_tokens": 1048438,
+          "prefill_tps": 2065.611,
+          "prefill_source": "server",
+          "decode_s": 1.7266,
+          "decode_tokens_measured": 128,
+          "decode_tps": 74.134,
+          "decode_source": "server",
+          "client_decode_tps": 74.453,
+          "prompt_len_error": 0,
+          "prompt_len_ok": true,
+          "truncated": false,
+          "prompt_tokens_expected": 1048438,
+          "decode_target_tokens": 128,
+          "server_timings": {
+            "prompt_ms": 507568.1,
+            "predicted_ms": 1726.6,
+            "prompt_n": 1048438,
+            "predicted_n": 128,
+            "cache_n": 0,
+            "draft_n": 91,
+            "draft_n_accepted": 62,
+            "prompt_per_second": 2065.6,
+            "predicted_per_second": 74.1
+          },
+          "stream": {
+            "chunks": 126,
+            "first_token_is_content": true,
+            "streamed": true
+          },
+          "ok": true,
+          "error_class": null,
+          "error_message": null,
+          "error_status": null,
+          "error_detail": null,
+          "sequence": 1
+        }
+      ],
+      "preflight": {
+        "checked_at": "2026-12-28T00:10:42+0100",
+        "target_prompt_tokens": 1048576,
+        "decode_tokens": 128,
+        "host_available_mb": 11816.4,
+        "host_used_mb": 54757.0,
+        "cpu_temp_c": 54.375,
+        "cpu_freq_mhz": 3975.4509166666667,
+        "cpu_freq_max_mhz": 5663.303,
+        "cpu_governor": "powersave",
+        "gpu": {
+          "vram_total_mb": 21458.1,
+          "vram_used_mb": 21142.1,
+          "gpu_busy_pct": 5,
+          "gpu_temp_c": 50.0,
+          "gpu_temp_junction_c": 58.0,
+          "gpu_power_w": 60.0
+        },
+        "vram_free_mb": 316.0,
+        "other_gpu_processes": [],
+        "warnings": []
+      },
+      "warnings": [],
+      "prompt_len_max_abs_error": 0,
+      "prompt_len_within_1": 1,
+      "runs_with_prompt_len": 1,
+      "truncated_any": false,
+      "decode_ratio_vs_baseline": 1.0,
+      "prompt_target_tokens": 1048438,
+      "clamped": true,
+      "reserved_tokens": 128,
+      "context_slack_tokens": 8,
+      "clamped_by_tokens": 138,
+      "context_total_s": 1456.105
+    }
+  ],
+  "context_timing": [
+    {
+      "context_tokens": 1048576,
+      "context": "1M",
+      "total_s": 1456.105,
+      "speed_s": 1002.089,
+      "niah_s": 453.843,
+      "derived": false,
+      "requests": 2,
+      "niah_trials": 1,
+      "share_of_total": 1.0
+    }
+  ],
+  "niah": {
+    "enabled": true,
+    "positions": [
+      0.5
+    ],
+    "max_tokens": 64,
+    "repetitions": 1,
+    "passphrase": "emerald-cipher-9269",
+    "trials": [
+      {
+        "kind": "niah",
+        "key": "niah:1048576:0.500:0",
+        "context_tokens": 1048576,
+        "position": 0.5,
+        "position_index": 0,
+        "rep": 0,
+        "passphrase": "emerald-cipher-9269",
+        "expected": "emerald-cipher-9269",
+        "needle_depth_actual": 0.5,
+        "prompt_tokens_target": 1048502,
+        "clamped": true,
+        "reserved_tokens": 64,
+        "context_slack_tokens": 8,
+        "context_limit": 1048576,
+        "started_at": "2026-12-28T00:27:29+0100",
+        "salt": "172124978b0d",
+        "preflight": {
+          "checked_at": "2026-12-28T00:10:42+0100",
+          "target_prompt_tokens": 1048576,
+          "decode_tokens": 128,
+          "host_available_mb": 11816.4,
+          "host_used_mb": 54757.0,
+          "cpu_temp_c": 54.375,
+          "cpu_freq_mhz": 3975.4509166666667,
+          "cpu_freq_max_mhz": 5663.303,
+          "cpu_governor": "powersave",
+          "gpu": {
+            "vram_total_mb": 21458.1,
+            "vram_used_mb": 21142.1,
+            "gpu_busy_pct": 5,
+            "gpu_temp_c": 50.0,
+            "gpu_temp_junction_c": 58.0,
+            "gpu_power_w": 60.0
+          },
+          "vram_free_mb": 316.0,
+          "other_gpu_processes": [],
+          "warnings": []
+        },
+        "notes": [],
+        "ok": true,
+        "error_class": null,
+        "error_message": null,
+        "passed": true,
+        "normalized_passed": true,
+        "response": "emerald-cipher-9269",
+        "prompt_tokens": 1048502,
+        "prompt_tokens_expected": 1048502,
+        "prompt_len_error": 0,
+        "completion_tokens": 10,
+        "ttft_s": 448.8127,
+        "ttc_s": 448.9334,
+        "finish_reason": "stop",
+        "samples": 5154,
+        "vram_peak": 21093.7,
+        "host_used_peak": 54751.1,
+        "sequence": 3
+      }
+    ],
+    "by_position": [
+      {
+        "context_tokens": 1048576,
+        "position": 0.5,
+        "trials": 1,
+        "scored": 1,
+        "passed": 1,
+        "accuracy": 1.0,
+        "mean_depth_actual": 0.5
+      }
+    ],
+    "by_context": [
+      {
+        "context_tokens": 1048576,
+        "trials": 1,
+        "scored": 1,
+        "passed": 1,
+        "accuracy": 1.0,
+        "mean_depth_actual": 0.5
+      }
+    ],
+    "overall": {
+      "trials": 1,
+      "scored": 1,
+      "passed": 1,
+      "accuracy": 1.0
+    }
+  },
+  "warm": {
+    "enabled": false,
+    "repetitions": 1,
+    "rows": [],
+    "records": []
+  },
+  "multiturn": {
+    "enabled": false,
+    "config": {
+      "turns": 6,
+      "start_tokens": 2048,
+      "turn_tokens": 512,
+      "max_tokens": 128
+    },
+    "turns": []
+  },
+  "aggregates": {
+    "decode_ratio_vs_baseline": {
+      "1048576": 1.0
+    },
+    "baseline_context": 1048576,
+    "max_ok_context": 1048576,
+    "max_tested_context": 1048576,
+    "first_failure": null,
+    "clamped_points": [
+      {
+        "point_id": "1048576:128",
+        "context_tokens": 1048576,
+        "prompt_target_tokens": 1048438,
+        "decode_tokens": 128,
+        "reserved_tokens": 128,
+        "context_slack_tokens": 8,
+        "clamped_by_tokens": 138
+      }
+    ],
+    "total_duration_s": 1456.11,
+    "niah_accuracy_by_context": {
+      "1048576": 1.0
+    },
+    "niah_accuracy_at_end": {}
+  },
+  "notes": [
+    "Prompt-cache busting: every request carries a unique leading salt; cached_tokens/cache_n is reported per run."
+  ],
+  "interrupted": false,
+  "complete": true
+}

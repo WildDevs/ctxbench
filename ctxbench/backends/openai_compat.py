@@ -179,17 +179,20 @@ class OpenAICompatBackend(Backend):
     # ------------------------------------------------------------------ chat
     def _chat_body(
         self,
-        content: str,
+        content: str | None,
         *,
         max_tokens: int,
         temperature: float,
         seed: int,
         ignore_eos: bool,
         stream: bool = True,
+        messages: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
+        if messages is None:
+            messages = [{"role": "user", "content": content or ""}]
         body: dict[str, Any] = {
             "model": self.model,
-            "messages": [{"role": "user", "content": content}],
+            "messages": messages,
             "max_tokens": int(max_tokens),
             "temperature": float(temperature),
             "stream": stream,
@@ -216,6 +219,28 @@ class OpenAICompatBackend(Backend):
         body = self._chat_body(
             content, max_tokens=max_tokens, temperature=temperature, seed=seed, ignore_eos=ignore_eos
         )
+        return self._post_chat(body, max_tokens)
+
+    def generate_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int,
+        temperature: float,
+        seed: int,
+        ignore_eos: bool,
+    ) -> GenerationResult:
+        body = self._chat_body(
+            None,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            seed=seed,
+            ignore_eos=ignore_eos,
+            messages=messages,
+        )
+        return self._post_chat(body, max_tokens)
+
+    def _post_chat(self, body: dict[str, Any], max_tokens: int) -> GenerationResult:
         url = f"{self.base_url}/chat/completions"
         t0 = time.perf_counter()
         try:

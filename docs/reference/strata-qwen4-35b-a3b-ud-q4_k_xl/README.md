@@ -16,5 +16,6 @@ Omitted here: `runs.csv`, `summary.csv`, `niah.csv`, `niah.json`, `raw_runs.json
 and `report.md`; they are written by every run.
 
 Findings in one line: TTFT 0.47 s at 1K to 208.5 s at 512K, decode 124.9 tok/s at 1K and 91.1 tok/s
-at 512K (73% of baseline), NIAH 50/50, 1M failed as `context_overflow` because the prompt fills the
-whole window and Strata never truncates.
+at 512K (73% of baseline), NIAH 50/50. This sweep predates the window clamp: at 1M the prompt filled
+the whole window, Strata rejected it (`context_overflow`) and the sweep continued. The clamped 1M
+test is in `../strata-qwen4-35b-a3b-ud-q4_k_xl-1m-test/`.

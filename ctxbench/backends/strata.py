@@ -316,6 +316,9 @@ class StrataBackend(OpenAICompatBackend):
             "version": self._engine_version(),
             "context_limit": info.context_limit,
             "context_limit_source": info.context_limit_source,
+            # The Strata host rejects prompt + max_tokens + 8 > context (CTX_SLACK in its server);
+            # the window clamp keeps this margin free on top of the response length.
+            "context_slack_tokens": int((self.cfg.options or {}).get("context_slack_tokens", 8)),
             "model_loaded": info.model_loaded,
             "quantization": quantization,
             "native_context": self.cfg.native_context,

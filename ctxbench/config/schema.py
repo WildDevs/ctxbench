@@ -34,6 +34,7 @@ DEFAULT_CONTEXTS: tuple[str, ...] = (
 QUICK_CONTEXTS: tuple[int, ...] = (1024, 8192, 32768)
 
 VALID_ORDERS = ("ascending", "descending", "randomized")
+MODES = ("full", "niah_only", "warm_cache", "multiturn")
 VALID_CACHE_BUSTING = ("salt", "off")
 
 
@@ -135,6 +136,7 @@ class RunConfig:
     sample_interval_s: float = 0.05
     skip_larger_after_capacity_failure: bool = False
     early_stop_retries: int = 2
+    clamp_to_window: bool = True
     log_level: str = "INFO"
     log_file: str | None = None
 
@@ -152,6 +154,23 @@ class NiahConfig:
     max_tokens: int = 64
     repetitions: int = 1
     passphrase: str | None = None
+
+
+@dataclass
+class WarmConfig:
+    """Warm-cache mode: repeat an identical prompt to measure prompt-cache reuse."""
+
+    repetitions: int = 1
+
+
+@dataclass
+class MultiTurnConfig:
+    """Multi-turn conversation mode settings."""
+
+    turns: int = 6
+    start_tokens: int = 2048
+    turn_tokens: int = 512
+    max_tokens: int = 128
 
 
 @dataclass
@@ -210,9 +229,11 @@ class BenchConfig:
 
     run: RunConfig = field(default_factory=RunConfig)
     niah: NiahConfig = field(default_factory=NiahConfig)
+    warm: WarmConfig = field(default_factory=WarmConfig)
+    multiturn: MultiTurnConfig = field(default_factory=MultiTurnConfig)
     backend: BackendConfig = field(default_factory=BackendConfig)
     system: SystemConfig = field(default_factory=SystemConfig)
-    mode: str = "full"  # "full" | "niah_only"
+    mode: str = "full"  # "full" | "niah_only" | "warm_cache" | "multiturn"
     config_path: str | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -257,7 +278,15 @@ class BenchConfig:
             "cache_busting": self.run.cache_busting,
             "ignore_eos": self.run.ignore_eos,
             "early_stop_retries": self.run.early_stop_retries,
+            "clamp_to_window": self.run.clamp_to_window,
             "mode": self.mode,
+            "warm": {"repetitions": self.warm.repetitions},
+            "multiturn": {
+                "turns": self.multiturn.turns,
+                "start_tokens": self.multiturn.start_tokens,
+                "turn_tokens": self.multiturn.turn_tokens,
+                "max_tokens": self.multiturn.max_tokens,
+            },
             "niah": {
                 "enabled": self.niah.enabled,
                 "positions": self.niah.positions,
@@ -301,6 +330,14 @@ class BenchConfig:
                 "sample_interval_s": self.run.sample_interval_s,
                 "skip_larger_after_capacity_failure": self.run.skip_larger_after_capacity_failure,
                 "early_stop_retries": self.run.early_stop_retries,
+                "clamp_to_window": self.run.clamp_to_window,
+            },
+            "warm": {"repetitions": self.warm.repetitions},
+            "multiturn": {
+                "turns": self.multiturn.turns,
+                "start_tokens": self.multiturn.start_tokens,
+                "turn_tokens": self.multiturn.turn_tokens,
+                "max_tokens": self.multiturn.max_tokens,
             },
             "niah": {
                 "enabled": self.niah.enabled,
@@ -346,10 +383,13 @@ _RUN_KEYS = (
     "sample_interval_s",
     "skip_larger_after_capacity_failure",
     "early_stop_retries",
+    "clamp_to_window",
     "log_level",
     "log_file",
 )
 _NIAH_KEYS = ("enabled", "positions", "max_tokens", "repetitions", "passphrase")
+_WARM_KEYS = ("repetitions",)
+_MULTITURN_KEYS = ("turns", "start_tokens", "turn_tokens", "max_tokens")
 _BACKEND_KEYS = (
     "name",
     "model",
@@ -443,6 +483,8 @@ def _parse_run(section: dict[str, Any], warnings: list[str]) -> RunConfig:
         cfg.early_stop_retries = _as_positive_int(
             section["early_stop_retries"], "run.early_stop_retries", minimum=0
         )
+    if "clamp_to_window" in section:
+        cfg.clamp_to_window = _as_bool(section["clamp_to_window"], "run.clamp_to_window")
     if "log_level" in section:
         cfg.log_level = str(section["log_level"]).upper()
     if "log_file" in section and section["log_file"]:
@@ -476,6 +518,28 @@ def _parse_niah(section: dict[str, Any], warnings: list[str]) -> NiahConfig:
         cfg.repetitions = _as_positive_int(section["repetitions"], "niah.repetitions")
     if "passphrase" in section and section["passphrase"]:
         cfg.passphrase = str(section["passphrase"])
+    return cfg
+
+
+def _parse_warm(section: dict[str, Any], warnings: list[str]) -> WarmConfig:
+    _check_keys(section, _WARM_KEYS, "warm", warnings)
+    cfg = WarmConfig()
+    if "repetitions" in section:
+        cfg.repetitions = _as_positive_int(section["repetitions"], "warm.repetitions")
+    return cfg
+
+
+def _parse_multiturn(section: dict[str, Any], warnings: list[str]) -> MultiTurnConfig:
+    _check_keys(section, _MULTITURN_KEYS, "multiturn", warnings)
+    cfg = MultiTurnConfig()
+    if "turns" in section:
+        cfg.turns = _as_positive_int(section["turns"], "multiturn.turns")
+    if "start_tokens" in section:
+        cfg.start_tokens = _as_positive_int(section["start_tokens"], "multiturn.start_tokens")
+    if "turn_tokens" in section:
+        cfg.turn_tokens = _as_positive_int(section["turn_tokens"], "multiturn.turn_tokens")
+    if "max_tokens" in section:
+        cfg.max_tokens = _as_positive_int(section["max_tokens"], "multiturn.max_tokens")
     return cfg
 
 
@@ -543,13 +607,15 @@ def bench_config_from_dict(raw: dict[str, Any], *, config_path: str | None = Non
     if not isinstance(raw, dict):
         raise ConfigError("Top-level config must be a mapping")
     warnings: list[str] = []
-    allowed_top = ("run", "niah", "backend", "system", "mode")
+    allowed_top = ("run", "niah", "warm", "multiturn", "backend", "system", "mode")
     for key in raw:
         if key not in allowed_top:
             warnings.append(f"Unknown config key '{key}' (ignored)")
 
     run_cfg = _parse_run(_get_section(raw, "run"), warnings)
     niah_cfg = _parse_niah(_get_section(raw, "niah"), warnings)
+    warm_cfg = _parse_warm(_get_section(raw, "warm"), warnings)
+    multiturn_cfg = _parse_multiturn(_get_section(raw, "multiturn"), warnings)
     backend_cfg = _parse_backend(_get_section(raw, "backend"), warnings)
     system_section = _get_section(raw, "system")
     _check_keys(system_section, _SYSTEM_KEYS, "system", warnings)
@@ -558,8 +624,8 @@ def bench_config_from_dict(raw: dict[str, Any], *, config_path: str | None = Non
         system_cfg.gpu_index = int(system_section["gpu_index"])
 
     mode = str(raw.get("mode", "full")).lower()
-    if mode not in ("full", "niah_only"):
-        raise ConfigError("mode must be 'full' or 'niah_only'")
+    if mode not in MODES:
+        raise ConfigError(f"mode must be one of {MODES}")
     if run_cfg.warmup < 1:
         run_cfg.warmup = 1
         warnings.append("run.warmup must be at least 1; using 1")
@@ -567,6 +633,8 @@ def bench_config_from_dict(raw: dict[str, Any], *, config_path: str | None = Non
     return BenchConfig(
         run=run_cfg,
         niah=niah_cfg,
+        warm=warm_cfg,
+        multiturn=multiturn_cfg,
         backend=backend_cfg,
         system=system_cfg,
         mode=mode,
@@ -604,8 +672,14 @@ def apply_mode_flags(
     only_context: str | int | None = None,
     niah_only: bool = False,
     no_niah: bool = False,
+    warm_cache: bool = False,
+    multi_turn: bool = False,
 ) -> BenchConfig:
-    """Apply the single-mode CLI flags (--quick, --only-context, --niah-only) in place."""
+    """Apply the single-mode CLI flags (--quick, --only-context, --niah-only, ...) in place."""
+    if niah_only and (warm_cache or multi_turn):
+        raise ConfigError("--niah-only cannot be combined with --warm-cache or --multi-turn")
+    if warm_cache and multi_turn:
+        raise ConfigError("--warm-cache and --multi-turn are mutually exclusive")
     if only_context is not None:
         cfg.run.contexts = [parse_context_len(only_context)]
     if quick:
@@ -615,6 +689,10 @@ def apply_mode_flags(
     if niah_only:
         cfg.mode = "niah_only"
         cfg.niah.enabled = True
+    if warm_cache:
+        cfg.mode = "warm_cache"
+    if multi_turn:
+        cfg.mode = "multiturn"
     if no_niah:
         cfg.niah.enabled = False
         if cfg.mode == "niah_only":

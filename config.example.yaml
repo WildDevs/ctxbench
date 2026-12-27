@@ -12,8 +12,10 @@ run:
   name: null
   output_dir: results
   # Prompt lengths to test (the full sweep; measured in the configured order).
-  # A target equal to the model's whole context window leaves no room for the answer and is
-  # rejected as context_overflow; the largest testable prompt is limit - decode_tokens.
+  # With run.clamp_to_window (default true) each prompt target is
+  # min(context, context_limit - response_tokens), so the answer always fits into the window;
+  # for example a 1M point on a 1M window sends 1,048,438 prompt tokens + 128 decode tokens (plus 8 tokens of runtime slack and a 2-token rounding margin).
+  # With clamp_to_window false a full-window prompt is rejected as context_overflow.
   contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "512K", "1M"]
   repetitions: 5              # measured runs per point (median/p95/std over these)
   warmup: 1                   # discarded warm-up runs per point (minimum 1)
@@ -28,8 +30,21 @@ run:
   sample_interval_s: 0.05     # system sampling interval (0.05 s = 20 Hz; >= 10 Hz required)
   skip_larger_after_capacity_failure: false  # true: after an OOM at N, skip larger contexts
   early_stop_retries: 2       # retry a short decode (finish_reason=stop, ignore_eos requested) with a fresh salt
+  clamp_to_window: true       # reserve room for the response: prompt target = min(context, limit - response tokens)
   log_level: INFO
   log_file: null              # also write JSON Lines logs here
+
+# Warm-cache mode (--warm-cache): per context one cold request, then identical warm request(s)
+# with the same prompt; the table reports cold/warm TTFT, cached tokens and evaluated tokens.
+warm:
+  repetitions: 1              # warm requests after the cold one
+
+# Multi-turn mode (--multi-turn): one growing conversation, every turn measured separately.
+multiturn:
+  turns: 6                    # number of turns
+  start_tokens: 2048          # nominal size of the initial context block
+  turn_tokens: 512            # nominal new user content per turn
+  max_tokens: 128             # decode tokens per turn (answer length)
 
 niah:
   enabled: true

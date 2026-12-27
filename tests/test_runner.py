@@ -181,12 +181,109 @@ def test_context_overflow_is_classified(tmp_path):
         warmup=1,
         niah_enabled=False,
         options={"context_limit_tokens": 1000},
+        extra_run={"clamp_to_window": False},
     )
     assert Runner(cfg).run() == 0
     results = json.loads((cfg.run_dir() / "results.json").read_text())
     by_ctx = {p["context_tokens"]: p for p in results["points"]}
     assert by_ctx[512]["status"] == "ok"
     assert by_ctx[1024]["error_classes"] == {"context_overflow": 1}
+
+
+def test_clamp_to_window_reserves_room_for_the_response(tmp_path):
+    cfg = mock_config(
+        tmp_path,
+        contexts=["1K"],
+        repetitions=1,
+        warmup=1,
+        decode_tokens=[16],
+        niah_enabled=True,
+        niah_positions=[0.5],
+        options={"context_limit_tokens": 1000},
+    )
+    assert cfg.run.clamp_to_window is True
+    assert Runner(cfg).run() == 0
+    results = json.loads((cfg.run_dir() / "results.json").read_text())
+    point = results["points"][0]
+    assert point["status"] == "ok"
+    assert point["prompt_target_tokens"] == 982  # 1000 - 16 reserved for the response - 2 rounding margin
+    assert point["clamped"] is True
+    assert point["stats"]["prompt_tokens"]["median"] == 982
+    assert point["prompt_len_max_abs_error"] == 0
+    clamped = results["aggregates"]["clamped_points"][0]
+    assert clamped["reserved_tokens"] == 16      # decode tokens held back for the response
+    assert clamped["clamped_by_tokens"] == 42    # 1024 requested, 982 sent
+    niah_trial = results["niah"]["trials"][0]
+    assert niah_trial["ok"] is True
+    assert niah_trial["prompt_tokens_target"] == 966  # 1000 - 32 niah.max_tokens (mock config) - 2
+    assert niah_trial["prompt_len_error"] == 0
+    report = (cfg.run_dir() / "results.md").read_text()
+    assert "Clamped to the context window" in report
+    assert "Context-window clamp active" in report
+    short = (cfg.run_dir() / "results-short.md").read_text()
+    assert "Context-window clamp active" in short
+    assert "982 prompt tokens" in short
+
+
+def test_warm_cache_mode_records_cold_and_warm_requests(tmp_path):
+    cfg = mock_config(
+        tmp_path,
+        contexts=["512", "1K"],
+        repetitions=1,
+        warmup=1,
+        decode_tokens=[16],
+        niah_enabled=False,
+        options={"simulate_cache": True, "prefill_tokens_per_s": 2000.0},
+    )
+    cfg.mode = "warm_cache"
+    cfg.warm.repetitions = 1
+    assert Runner(cfg).run() == 0
+    run_dir = cfg.run_dir()
+    results = json.loads((run_dir / "results.json").read_text())
+    assert results["warm"]["enabled"] is True
+    assert len(results["warm"]["rows"]) == 2
+    for row in results["warm"]["rows"]:
+        assert row["cold"]["ok"] is True and row["cold"]["cached_tokens"] == 0
+        assert row["warm"]["cached_tokens"] > 0
+        assert row["warm"]["evaluated_tokens"] == row["warm"]["prompt_tokens"] - row["warm"]["cached_tokens"]
+        assert row["ttft_speedup"] is not None
+    kinds = {e["kind"] for e in (json.loads(line) for line in (run_dir / "raw_runs.jsonl").read_text().splitlines())}
+    assert kinds == {"warm"}
+    assert results["complete"] is True
+    assert "Warm cache" in (run_dir / "results.md").read_text()
+    assert "Warm cache" in (run_dir / "results-short.md").read_text()
+    assert "Warm cache" in (run_dir / "results-full.md").read_text()
+
+
+def test_multiturn_mode_grows_the_conversation(tmp_path):
+    cfg = mock_config(
+        tmp_path,
+        contexts=["512"],
+        repetitions=1,
+        warmup=1,
+        decode_tokens=[16],
+        niah_enabled=False,
+    )
+    cfg.mode = "multiturn"
+    cfg.multiturn.turns = 3
+    cfg.multiturn.start_tokens = 200
+    cfg.multiturn.turn_tokens = 50
+    cfg.multiturn.max_tokens = 16
+    assert Runner(cfg).run() == 0
+    run_dir = cfg.run_dir()
+    results = json.loads((run_dir / "results.json").read_text())
+    turns = results["multiturn"]["turns"]
+    assert [t["turn"] for t in turns] == [0, 1, 2]
+    assert all(t["ok"] for t in turns)
+    prompts = [t["prompt_tokens"] for t in turns]
+    assert prompts == sorted(prompts) and prompts[0] < prompts[-1]
+    assert turns[1]["prompt_delta"] > 0
+    assert results["complete"] is True
+    report = (run_dir / "results.md").read_text()
+    assert "Multi-turn conversation" in report
+    assert "multi-turn" in report.lower()
+    short = (run_dir / "results-short.md").read_text()
+    assert "Multi-turn mode" in short
 
 
 def test_interrupt_then_resume_completes_without_duplicates(tmp_path):
@@ -382,3 +479,17 @@ def test_report_only_cli_rebuilds_markdown_files(tmp_path):
     # Also accepts a results.json path directly.
     assert main(["--report-only", str(run_dir / "results.json")]) == 0
     assert main(["--report-only", str(tmp_path / "does-not-exist")]) == 2
+
+
+def test_prompt_target_subtracts_backend_context_slack(tmp_path):
+    from ctxbench.runner import Runner
+
+    cfg = mock_config(tmp_path, contexts=["1K"], repetitions=1, decode_tokens=[16], niah_enabled=False)
+    cfg.backend.options["context_limit_tokens"] = 1000
+    runner = Runner(cfg)
+    runner.context_limit = 1000
+    runner.backend_profile = {"context_slack_tokens": 8}
+    assert runner._prompt_target(1024, 16) == 974     # 1000 - 16 reserved - 8 slack - 2 rounding margin
+    assert runner._prompt_target(512, 16) == 512      # fits without clamping
+    runner.cfg.run.clamp_to_window = False
+    assert runner._prompt_target(1024, 16) == 1024

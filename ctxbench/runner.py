@@ -42,6 +42,11 @@ ORDER_RATIONALE = {
 }
 
 
+# Two tokens kept free on top of the response length and the backend slack when clamping:
+# prompt building and server accounting may differ by +-1 token.
+ROUNDING_MARGIN = 2
+
+
 def _iso_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
@@ -71,6 +76,8 @@ class Runner:
         self.template_delta: int | None = None
         self.passphrase: str = cfg.niah.passphrase or default_passphrase(cfg.run.seed)
         self.run_nonce: str | None = None
+        self.context_limit: int | None = None
+        self.backend_profile: dict[str, Any] = {}
 
     # ------------------------------------------------------------------ helpers
     def _should_stop(self) -> bool:
@@ -91,14 +98,19 @@ class Runner:
         """Describe what a run would do (used by --dry-run)."""
         contexts = self.cfg.ordered_contexts()
         decode_targets = list(self.cfg.run.decode_tokens)
-        speed_points = len(contexts) * len(decode_targets)
+        mode = self.cfg.mode
+        sweep_mode = mode in ("full", "niah_only")
+        speed_points = len(contexts) * len(decode_targets) if sweep_mode else 0
         speed_runs = speed_points * (self.cfg.run.warmup + self.cfg.run.repetitions)
-        niah_enabled = self.cfg.mode == "niah_only" or self.cfg.niah.enabled
+        niah_enabled = mode == "niah_only" or (mode == "full" and self.cfg.niah.enabled)
         niah_trials = len(contexts) * len(self.cfg.niah.positions) * self.cfg.niah.repetitions if niah_enabled else 0
+        warm_requests = len(contexts) * (1 + int(self.cfg.warm.repetitions)) if mode == "warm_cache" else 0
+        multiturn_requests = int(self.cfg.multiturn.turns) if mode == "multiturn" else 0
         return {
             "run_dir": str(self.cfg.run_dir()),
             "name": self.cfg.resolved_name(),
             "config_fingerprint": self.cfg.fingerprint(),
+            "mode": mode,
             "backend": self.cfg.backend.name,
             "model": self.cfg.backend.model,
             "contexts": contexts,
@@ -107,11 +119,14 @@ class Runner:
             "repetitions": self.cfg.run.repetitions,
             "warmup": self.cfg.run.warmup,
             "order": self.cfg.run.order,
-            "speed_points": 0 if self.cfg.mode == "niah_only" else speed_points,
-            "speed_requests": 0 if self.cfg.mode == "niah_only" else speed_runs,
+            "clamp_to_window": self.cfg.run.clamp_to_window,
+            "speed_points": 0 if mode == "niah_only" else speed_points,
+            "speed_requests": 0 if mode == "niah_only" else speed_runs,
             "niah_enabled": niah_enabled,
             "niah_trials": niah_trials,
-            "total_requests": (0 if self.cfg.mode == "niah_only" else speed_runs) + niah_trials,
+            "warm_requests": warm_requests,
+            "multiturn_requests": multiturn_requests,
+            "total_requests": speed_runs + niah_trials + warm_requests + multiturn_requests,
         }
 
     # ------------------------------------------------------------------ calibration
@@ -179,6 +194,19 @@ class Runner:
             "warmup": cfg.run.warmup,
             "order": cfg.run.order,
             "order_rationale": ORDER_RATIONALE.get(cfg.run.order, ""),
+            "clamp_to_window": cfg.run.clamp_to_window,
+            "prompt_reserve": (
+                "when clamp_to_window is true the prompt target is min(context, context_limit - response_tokens):"
+                " a speed point reserves its decode_tokens, a NIAH trial reserves niah.max_tokens, so the"
+                " response always fits into the context window"
+            ),
+            "warm": {"repetitions": cfg.warm.repetitions},
+            "multiturn": {
+                "turns": cfg.multiturn.turns,
+                "start_tokens": cfg.multiturn.start_tokens,
+                "turn_tokens": cfg.multiturn.turn_tokens,
+                "max_tokens": cfg.multiturn.max_tokens,
+            },
             "seed": cfg.run.seed,
             "temperature": cfg.run.temperature,
             "ignore_eos": cfg.run.ignore_eos,
@@ -241,14 +269,20 @@ class Runner:
         decode_tokens: int,
         rep: int,
         preflight: dict[str, Any] | None,
+        *,
+        kind: str = "run",
+        key_override: str | None = None,
+        salt_override: str | None = None,
+        retry_limit: int | None = None,
     ) -> dict[str, Any]:
         cfg = self.cfg
         backend = self.backend
         assert backend is not None and self.factory is not None
         point_id = f"{context_tokens}:{decode_tokens}"
-        key = f"{point_id}:{phase}:{rep}"
+        key = key_override or f"{point_id}:{phase}:{rep}"
+        prompt_target = self._prompt_target(context_tokens, decode_tokens)
         record: dict[str, Any] = {
-            "kind": "run",
+            "kind": kind,
             "key": key,
             "phase": phase,
             "rep": rep,
@@ -259,7 +293,11 @@ class Runner:
             "salt": None,
             "retries": 0,
             "build": None,
-            "prompt_tokens_target": context_tokens,
+            "prompt_tokens_target": prompt_target,
+            "clamped": prompt_target != context_tokens,
+            "reserved_tokens": decode_tokens if prompt_target != context_tokens else 0,
+            "context_slack_tokens": self._context_slack() if prompt_target != context_tokens else 0,
+            "context_limit": self.context_limit,
             "preflight": preflight,
             "notes": [],
         }
@@ -268,7 +306,7 @@ class Runner:
             interval_s=cfg.run.sample_interval_s,
             pids=backend.server_pids(),
         )
-        attempts = 1 + max(0, int(cfg.run.early_stop_retries))
+        attempts = 1 + max(0, int(retry_limit if retry_limit is not None else cfg.run.early_stop_retries))
         all_samples: list[dict[str, Any]] = []
         error: RequestFailed | None = None
         result: GenerationResult | None = None
@@ -277,7 +315,9 @@ class Runner:
         notes: list[str] = record["notes"]
 
         for attempt in range(attempts):
-            if cfg.run.cache_busting == "salt":
+            if salt_override is not None:
+                salt = salt_override
+            elif cfg.run.cache_busting == "salt":
                 if attempt == 0:
                     salt = make_salt(
                         cfg.run.seed, self.run_nonce, context_tokens, decode_tokens, phase, rep
@@ -295,12 +335,12 @@ class Runner:
                     )
             else:
                 salt = None
-            attempt_built = self.factory.build_speed_prompt(context_tokens, salt)
-            if attempt_built.method == "tokenizer" and attempt_built.prompt_tokens_expected != context_tokens:
+            attempt_built = self.factory.build_speed_prompt(prompt_target, salt)
+            if attempt_built.method == "tokenizer" and attempt_built.prompt_tokens_expected != prompt_target:
                 self.log.warning(
                     "Prompt builder expected %s tokens but target is %d (content=%s, blocks=%d)",
                     attempt_built.prompt_tokens_expected,
-                    context_tokens,
+                    prompt_target,
                     attempt_built.content_tokens,
                     attempt_built.blocks,
                 )
@@ -372,7 +412,7 @@ class Runner:
             record["build"] = {
                 "method": built.method,
                 "blocks": built.blocks,
-                "target_tokens": context_tokens,
+                "target_tokens": prompt_target,
                 "content_tokens": built.content_tokens,
                 "pad_tokens": built.pad_tokens,
             }
@@ -404,9 +444,9 @@ class Runner:
             return record
 
         assert result is not None and built is not None
-        result.prompt_tokens_expected = context_tokens
+        result.prompt_tokens_expected = prompt_target
         metrics = derive_metrics(
-            result, target_prompt_tokens=context_tokens, target_decode_tokens=decode_tokens
+            result, target_prompt_tokens=prompt_target, target_decode_tokens=decode_tokens
         )
         record.update(metrics)
         record["ok"] = True
@@ -418,11 +458,11 @@ class Runner:
             notes.append(str(result.meta["ttft_note"]))
         if metrics.get("prompt_len_ok") is False:
             notes.append(
-                f"prompt_len_error={metrics.get('prompt_len_error')} (reported {metrics.get('prompt_tokens')} vs target {context_tokens})"
+                f"prompt_len_error={metrics.get('prompt_len_error')} (reported {metrics.get('prompt_tokens')} vs target {prompt_target})"
             )
         if metrics.get("truncated"):
             notes.append(
-                f"truncation detected: reported prompt tokens {metrics.get('prompt_tokens')} < target {context_tokens}"
+                f"truncation detected: reported prompt tokens {metrics.get('prompt_tokens')} < target {prompt_target}"
             )
         return record
 
@@ -445,7 +485,8 @@ class Runner:
             if cfg.run.cache_busting == "salt"
             else None
         )
-        built = self.factory.build_niah_prompt(context_tokens, position, self.passphrase, salt)
+        prompt_target = self._prompt_target(context_tokens, cfg.niah.max_tokens)
+        built = self.factory.build_niah_prompt(prompt_target, position, self.passphrase, salt)
         record: dict[str, Any] = {
             "kind": "niah",
             "key": key,
@@ -456,7 +497,11 @@ class Runner:
             "passphrase": self.passphrase,
             "expected": self.passphrase,
             "needle_depth_actual": built.meta.get("needle_depth_actual"),
-            "prompt_tokens_target": context_tokens,
+            "prompt_tokens_target": prompt_target,
+            "clamped": prompt_target != context_tokens,
+            "reserved_tokens": cfg.niah.max_tokens if prompt_target != context_tokens else 0,
+            "context_slack_tokens": self._context_slack() if prompt_target != context_tokens else 0,
+            "context_limit": self.context_limit,
             "started_at": _iso_now(),
             "salt": salt,
             "preflight": preflight,
@@ -517,7 +562,7 @@ class Runner:
                 "response": extract_answer(result.text, self.passphrase),
                 "prompt_tokens": prompt_tokens,
                 "prompt_tokens_expected": built.prompt_tokens_expected,
-                "prompt_len_error": (prompt_tokens - context_tokens) if prompt_tokens is not None else None,
+                "prompt_len_error": (prompt_tokens - prompt_target) if prompt_tokens is not None else None,
                 "completion_tokens": result.usage.completion_tokens,
                 "ttft_s": round(result.client_ttft_s, 4) if result.client_ttft_s is not None else None,
                 "ttc_s": round(result.client_total_s, 4),
@@ -596,6 +641,8 @@ class Runner:
                 template_delta=self.template_delta if tokenizer_ok else None,
             )
             backend_profile = backend.profile()
+            self.backend_profile = backend_profile
+            self.context_limit = backend_profile.get("context_limit")
             self._setup_meta(store, system_profile, backend_profile, calibration)
             self.log.info(
                 "Backend ready: %s | model %s | context limit %s | tokenizer %s | template delta %s",
@@ -608,14 +655,36 @@ class Runner:
 
             contexts_order = cfg.ordered_contexts()
             max_decode = max(cfg.run.decode_tokens)
-            run_speed = cfg.mode != "niah_only"
-            run_niah = cfg.mode == "niah_only" or cfg.niah.enabled
+            run_speed = cfg.mode == "full"
+            run_niah = cfg.mode == "niah_only" or (cfg.mode == "full" and cfg.niah.enabled)
             if cfg.mode == "niah_only":
                 self.log.info("NIAH-only mode: %d context(s), %d trial(s) per context", len(contexts_order), len(cfg.niah.positions) * cfg.niah.repetitions)
+            if cfg.mode == "warm_cache":
+                self.log.info("Warm-cache mode: %d context(s), 1 cold + %d warm request(s) each", len(contexts_order), cfg.warm.repetitions)
+            if cfg.mode == "multiturn":
+                self.log.info("Multi-turn mode: %d turns, start %d tokens, +%d tokens per turn, decode %d tokens", cfg.multiturn.turns, cfg.multiturn.start_tokens, cfg.multiturn.turn_tokens, cfg.multiturn.max_tokens)
+            if cfg.run.clamp_to_window and self.context_limit:
+                self.log.info(
+                    "Window clamp on: context limit %d; each prompt reserves room for its response",
+                    int(self.context_limit),
+                )
 
             sweep_started = time.perf_counter()
             sweep_started_iso = _iso_now()
-            for ctx in contexts_order:
+            if cfg.mode == "warm_cache":
+                outcome = self._sweep_warm(store, contexts_order, max_decode)
+                if outcome == "interrupted":
+                    interrupted = True
+                elif outcome == "backend_dead":
+                    backend_dead = True
+            elif cfg.mode == "multiturn":
+                outcome = self._run_multiturn(store)
+                if outcome == "interrupted":
+                    interrupted = True
+                elif outcome == "backend_dead":
+                    backend_dead = True
+
+            for ctx in (contexts_order if cfg.mode in ("full", "niah_only") else []):
                 if self._should_stop():
                     interrupted = True
                     break
@@ -743,6 +812,280 @@ class Runner:
         if self.strict and not report_ok:
             return 1
         return 0
+
+    # ------------------------------------------------------------------ window clamp, warm cache, multi-turn
+    def _context_slack(self) -> int:
+        """Extra tokens the backend keeps free on top of the response (e.g. Strata CTX_SLACK=8)."""
+        return int((self.backend_profile or {}).get("context_slack_tokens") or 0)
+
+    def _prompt_target(self, requested: int, reserve_tokens: int) -> int:
+        """Prompt token target after reserving room for the response (clamp_to_window).
+
+        The target keeps the response length plus the backend's context slack free, plus a two
+        token rounding margin (prompt building and server accounting may differ by +-1 token).
+        """
+        limit = self.context_limit
+        slack = self._context_slack()
+        if self.cfg.run.clamp_to_window and limit and requested + reserve_tokens + slack > int(limit):
+            return max(1, int(limit) - int(reserve_tokens) - slack - ROUNDING_MARGIN)
+        return int(requested)
+
+    def _aux_salt(self, *parts: object) -> str | None:
+        """Salt for requests outside the speed sweep (same nonce, no per-run reset)."""
+        if self.cfg.run.cache_busting != "salt":
+            return None
+        return make_salt(self.cfg.run.seed, self.run_nonce, *parts)
+
+    def _run_preflight(self, ctx: int, max_decode: int) -> dict[str, Any] | None:
+        """Advisory preflight check for modes that do not use the main sweep loop."""
+        cfg = self.cfg
+        if not cfg.run.preflight:
+            return None
+        backend = self.backend
+        assert backend is not None
+        try:
+            preflight = preflight_check(
+                gpu=self.gpu,
+                own_pids=backend.own_pids(),
+                target_context_tokens=ctx,
+                decode_tokens=max_decode,
+                kv_bytes_per_token=(self.backend_profile or {}).get("kv_bytes_per_token"),
+            )
+        except Exception as exc:  # noqa: BLE001 - preflight is advisory
+            self.log.debug("Preflight check failed: %s", exc)
+            return {"warnings": [f"preflight check failed: {exc}"]}
+        for warning in (preflight or {}).get("warnings") or []:
+            self.log.warning("[%s] preflight: %s", format_context_len(ctx), warning)
+        return preflight
+
+    def _sweep_warm(self, store: ResultStore, contexts: list[int], max_decode: int) -> str:
+        """Warm-cache mode: one cold request per context, then identical warm requests.
+
+        The prompt is byte-identical between the cold and the warm requests (same salt), so any
+        prompt-cache reuse the backend reports (cached_tokens / cache_n) is a genuine prefix hit
+        on the same content. Returns "ok", "interrupted" or "backend_dead".
+        """
+        cfg = self.cfg
+        backend = self.backend
+        assert backend is not None
+        decode = cfg.run.primary_decode
+        # Ask adapters with a request-level switch (llama.cpp cache_prompt) to keep the prefix cache.
+        backend.cache_prompt = True
+        for ctx in contexts:
+            if self._should_stop():
+                return "interrupted"
+            label = f"{format_context_len(ctx)} warm"
+            preflight = self._run_preflight(ctx, max_decode)
+            prepare_error: RequestFailed | None = None
+            try:
+                backend.prepare(ctx, max_decode)
+            except RequestFailed as exc:
+                prepare_error = exc
+            except BackendUnavailable as exc:
+                prepare_error = RequestFailed(str(exc), "server_unavailable")
+            if prepare_error is not None:
+                self.log.error(
+                    "[%s] prepare failed: [%s] %s", label, prepare_error.error_class, prepare_error.message
+                )
+            salt = self._aux_salt("warm", ctx, decode)
+            stop_context = False
+            for phase in ("cold", "warm"):
+                reps = 1 if phase == "cold" else int(cfg.warm.repetitions)
+                for rep in range(reps):
+                    key = f"warm:{ctx}:{decode}:{phase}:{rep}"
+                    if store.has(key):
+                        continue
+                    if self._should_stop():
+                        return "interrupted"
+                    if prepare_error is not None:
+                        store.add(
+                            {
+                                "kind": "warm",
+                                "key": key,
+                                "phase": phase,
+                                "rep": rep,
+                                "point_id": f"{ctx}:{decode}",
+                                "context_tokens": ctx,
+                                "decode_tokens": decode,
+                                "started_at": _iso_now(),
+                                "ok": False,
+                                **prepare_error.to_dict(),
+                                "notes": [],
+                                "preflight": preflight,
+                            }
+                        )
+                        stop_context = True
+                        continue
+                    record = self._run_once(
+                        store,
+                        phase,
+                        ctx,
+                        decode,
+                        rep,
+                        preflight,
+                        kind="warm",
+                        key_override=key,
+                        salt_override=salt,
+                        retry_limit=0,
+                    )
+                    store.add(record)
+                    self._log_run(label, phase, rep, record)
+                    if not record["ok"]:
+                        self.log.warning(
+                            "[%s] %s request failed: [%s] %s",
+                            label,
+                            phase,
+                            record.get("error_class"),
+                            record.get("error_message"),
+                        )
+                        if not self._recover():
+                            return "backend_dead"
+                        stop_context = True
+                        break
+                if stop_context:
+                    break
+        return "ok"
+
+    def _run_multiturn(self, store: ResultStore) -> str:
+        """Multi-turn mode: one growing conversation, every turn measured on its own.
+
+        The conversation is rebuilt from the checkpoint on resume: the base block and the per-turn
+        user blocks are derived from the run nonce, and the assistant replies are stored in the
+        turn records. Returns "ok", "interrupted" or "backend_dead".
+        """
+        cfg = self.cfg
+        mt = cfg.multiturn
+        backend = self.backend
+        assert backend is not None and self.factory is not None
+        decode = int(mt.max_tokens or cfg.run.primary_decode)
+        total_turns = int(mt.turns)
+        system_text = "You are a helpful assistant. Answer briefly."
+        base = self.factory.build_speed_prompt(int(mt.start_tokens), self._aux_salt("mt_base"))
+        base_content = base.content
+        turn_contents: dict[int, str] = {}
+
+        def turn_content(k: int) -> str:
+            if k not in turn_contents:
+                turn_contents[k] = self.factory.build_speed_prompt(
+                    int(mt.turn_tokens), self._aux_salt("mt_turn", k)
+                ).content
+            return turn_contents[k]
+
+        existing = {
+            int(e.get("turn", -1)): e
+            for e in store.entries
+            if e.get("kind") == "turn" and e.get("turn") is not None
+        }
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": base_content},
+        ]
+        start_turn = total_turns
+        for i in range(total_turns):
+            prior = existing.get(i)
+            if prior is None:
+                start_turn = i
+                break
+            if not prior.get("ok"):
+                self.log.warning(
+                    "[multi-turn] turn %d failed earlier (%s); stopping", i, prior.get("error_class")
+                )
+                return "ok"
+            messages.append({"role": "assistant", "content": str(prior.get("assistant_text") or "")})
+            if i + 1 < total_turns:
+                messages.append({"role": "user", "content": turn_content(i + 1)})
+
+        for i in range(start_turn, total_turns):
+            if self._should_stop():
+                return "interrupted"
+            key = f"turn:{i}"
+            record: dict[str, Any] = {
+                "kind": "turn",
+                "key": key,
+                "turn": i,
+                "started_at": _iso_now(),
+                "decode_tokens": decode,
+                "messages": len(messages),
+                "notes": [],
+            }
+            sampler = SystemSampler(self.gpu, interval_s=cfg.run.sample_interval_s, pids=backend.server_pids())
+            sampler.start()
+            error: RequestFailed | None = None
+            result: GenerationResult | None = None
+            try:
+                result = backend.generate_messages(
+                    messages,
+                    max_tokens=decode,
+                    temperature=cfg.run.temperature,
+                    seed=cfg.run.seed,
+                    ignore_eos=cfg.run.ignore_eos,
+                )
+            except RequestFailed as exc:
+                error = exc
+            except BackendUnavailable as exc:
+                error = RequestFailed(str(exc), "server_unavailable")
+            finally:
+                samples = sampler.stop()
+            summary = summarize_samples(samples)
+            if error is not None:
+                record.update(
+                    {
+                        "ok": False,
+                        **error.to_dict(),
+                        "prompt_tokens": None,
+                        "completion_tokens": None,
+                        "cached_tokens": None,
+                        "ttft_s": None,
+                        "ttc_s": None,
+                        "assistant_text": None,
+                    }
+                )
+                record.update({k: v for k, v in summary.items() if k in ("vram_peak", "host_used_peak", "samples")})
+                store.add(record)
+                self.log.warning(
+                    "[multi-turn] turn %d failed: [%s] %s", i, error.error_class, error.message
+                )
+                if not self._recover():
+                    return "backend_dead"
+                return "ok"
+            assert result is not None
+            metrics = derive_metrics(
+                result,
+                target_prompt_tokens=int(result.usage.prompt_tokens or 0),
+                target_decode_tokens=decode,
+            )
+            # Multi-turn prompts have no exact target length: clear the single-turn length checks.
+            for field in ("prompt_len_error", "prompt_len_ok", "truncated", "prompt_tokens_expected"):
+                metrics[field] = None
+            record.update(metrics)
+            record.update({k: v for k, v in summary.items() if k in ("vram_peak", "host_used_peak", "samples")})
+            record.update(
+                {
+                    "ok": True,
+                    "error_class": None,
+                    "error_message": None,
+                    "error_status": None,
+                    "error_detail": None,
+                    "assistant_text": result.text or "",
+                    "assistant_chars": len(result.text or ""),
+                }
+            )
+            store.add(record)
+            self.log.info(
+                "[multi-turn] turn %d/%d | context %s | TTFT %ss | cached %s | prefill %s t/s | decode %s t/s | TTC %ss",
+                i + 1,
+                total_turns,
+                record.get("prompt_tokens"),
+                record.get("ttft_s"),
+                record.get("cached_tokens"),
+                record.get("prefill_tps"),
+                record.get("decode_tps"),
+                record.get("ttc_s"),
+            )
+            messages.append({"role": "assistant", "content": result.text or ""})
+            if i + 1 < total_turns:
+                messages.append({"role": "user", "content": turn_content(i + 1)})
+        return "ok"
 
     def _record_context_timing(
         self, store: ResultStore, ctx: int, *, total_s: float, speed_s: float, niah_s: float
@@ -1007,9 +1350,19 @@ class Runner:
         ok_points = [p for p in points if p.get("ok")]
         niah = results.get("niah") or {}
         overall = niah.get("overall") or {}
+        mode = self.cfg.mode
         if points:
             self.log.info(
                 "Speed sweep: %d/%d points ok; results in %s", len(ok_points), len(points), run_dir
+            )
+        elif mode == "warm_cache":
+            rows = (results.get("warm") or {}).get("rows") or []
+            self.log.info("Warm-cache mode: %d context(s) measured; results in %s", len(rows), run_dir)
+        elif mode == "multiturn":
+            turns = (results.get("multiturn") or {}).get("turns") or []
+            ok_turns = [t for t in turns if t.get("ok")]
+            self.log.info(
+                "Multi-turn mode: %d/%d turns ok; results in %s", len(ok_turns), len(turns), run_dir
             )
         else:
             self.log.info("No speed points in this run (NIAH-only mode); results in %s", run_dir)

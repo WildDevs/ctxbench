@@ -28,7 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ctxbench",
         description=(
             "Context-window performance benchmark for local LLM inference (1K to 1M tokens): TTFT, prefill/decode"
-            " throughput, VRAM/RAM/power, error classes, optional NIAH retention probe, resumable sweeps."
+            " throughput, VRAM/RAM/power, error classes, optional NIAH retention probe, warm-cache and\n"
+            " multi-turn modes, resumable sweeps."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -73,6 +74,21 @@ def build_parser() -> argparse.ArgumentParser:
     mode_group.add_argument("--quick", action="store_true", help="Only 1K/8K/32K with 1 repetition")
     mode_group.add_argument("--niah-only", action="store_true", help="Run only the needle-in-a-haystack tests")
     mode_group.add_argument("--no-niah", action="store_true", help="Disable NIAH tests for this run")
+    mode_group.add_argument(
+        "--warm-cache",
+        action="store_true",
+        help="Warm-cache mode: per context one cold request, then identical warm request(s) to measure prompt-cache reuse",
+    )
+    mode_group.add_argument(
+        "--multi-turn",
+        action="store_true",
+        help="Multi-turn mode: one growing conversation, every turn measured separately",
+    )
+    mode_group.add_argument(
+        "--no-clamp",
+        action="store_true",
+        help="Do not reserve room for the response: send the full context length as prompt (may fail with context_overflow)",
+    )
 
     cmp_group = parser.add_argument_group("comparison mode")
     cmp_group.add_argument("--compare", nargs="+", metavar="RESULTS", help="Two or more results.json files (or run directories)")
@@ -128,6 +144,8 @@ def _apply_cli_overrides(cfg: BenchConfig, args: argparse.Namespace) -> None:
         cfg.run.repetitions = max(1, int(args.repetitions))
     if args.warmup is not None:
         cfg.run.warmup = max(1, int(args.warmup))
+    if args.no_clamp:
+        cfg.run.clamp_to_window = False
     if args.order:
         cfg.run.order = args.order
     if args.seed is not None:
@@ -192,6 +210,11 @@ def _print_plan(plan: dict[str, Any]) -> None:
     print(f"  repetitions       : {plan['repetitions']} (+{plan['warmup']} warm-up)")
     print(f"  speed points      : {plan['speed_points']} ({plan['speed_requests']} requests incl. warm-up)")
     print(f"  NIAH              : {'on' if plan['niah_enabled'] else 'off'} ({plan['niah_trials']} trials)")
+    print(f"  window clamp      : {'on' if plan.get('clamp_to_window') else 'off'}")
+    if plan.get("warm_requests"):
+        print(f"  warm-cache runs   : {plan['warm_requests']}")
+    if plan.get("multiturn_requests"):
+        print(f"  multi-turn turns  : {plan['multiturn_requests']}")
     print(f"  total requests    : {plan['total_requests']}")
 
 
@@ -255,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
             only_context=args.only_context,
             niah_only=args.niah_only,
             no_niah=args.no_niah,
+            warm_cache=args.warm_cache,
+            multi_turn=args.multi_turn,
         )
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)

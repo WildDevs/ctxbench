@@ -24,9 +24,12 @@ _How fast is your model at a given prompt length — and where does it run out o
 ctxbench sweeps a list of prompt lengths (`1K, 2K, 4K, … 1M`), builds every prompt to the exact token
 length with the backend's own tokenizer, runs discarded warm-ups plus N measured repetitions with
 deterministic decode settings, and writes raw data as JSON and CSV, a resumable checkpoint, PNG
-charts and three Markdown reports (`results-short.md`, `results.md`, `results-full.md`). It talks to
-`llama.cpp`, vLLM, Ollama, Strata, Basalt and any OpenAI-compatible endpoint, either as an external
-server or managed by the benchmark.
+charts and three Markdown reports (`results-short.md`, `results.md`, `results-full.md`). Every prompt
+leaves room for its answer: the prompt target is clamped to `context_limit - response_tokens`, so a
+1M point on a 1M-token window is a real measurement, not an arithmetic failure. Two optional modes
+cover the agent workload: `--warm-cache` measures prompt-cache reuse, `--multi-turn` measures a
+growing conversation turn by turn. It talks to `llama.cpp`, vLLM, Ollama, Strata, Basalt and any
+OpenAI-compatible endpoint, either as an external server or managed by the benchmark.
 
 ## Contents
 
@@ -36,6 +39,8 @@ server or managed by the benchmark.
 - [Quick start](#quick-start)
 - [What a run measures](#what-a-run-measures)
 - [NIAH: optional retention probe](#niah-optional-retention-probe)
+- [Warm-cache mode](#warm-cache-mode)
+- [Multi-turn mode](#multi-turn-mode)
 - [Backends](#backends)
 - [Configuration](#configuration)
 - [CLI reference](#cli-reference)
@@ -61,6 +66,7 @@ ctxbench answers **performance and capacity** questions:
 | Exact prompt length, silent truncation, cache hits, finish reasons | Multi-turn chat or agent benchmarks |
 | Failure classification (OOM, context overflow, timeout, crash) | Kernel-level profiling (roofline, nsys traces) |
 | Scaling of decode speed with context occupancy | Training or fine-tuning cost |
+| Optional: warm prompt-cache reuse, multi-turn context growth | Model ranking by reasoning or knowledge |
 | Optional: NIAH retention curve (position × context length) | Long-context reasoning beyond needle retrieval |
 
 The NIAH probe is the only quality-adjacent number in the report. It is labelled as optional
@@ -80,6 +86,14 @@ models by "intelligence".
 - **Resumable and failure tolerant.** Every finished run is appended to a JSON Lines checkpoint. An
   OOM, a `context_overflow` or a timeout is classified and recorded; the sweep continues, and a
   restart picks up where the last run stopped (SIGINT-safe).
+- **Window clamp.** The prompt target of every point is `min(context, context_limit - decode_tokens)`
+  (NIAH reserves `niah.max_tokens`), minus the backend's context slack (8 tokens for Strata) and a
+  2-token rounding margin; clamped points are marked in the report. A 1M point on a
+  1M-token window therefore measures 1,048,438 prompt tokens plus the response instead of failing
+  because the prompt filled the whole window; `--no-clamp` restores the raw behaviour.
+- **Warm-cache and multi-turn modes.** `--warm-cache` repeats an identical prompt to measure
+  prompt-cache reuse (cold vs. warm TTFT, cached vs. evaluated tokens); `--multi-turn` runs one
+  growing conversation and measures every turn (context growth, TTFT, cache reuse, decode speed).
 - **Six backends plus a mock.** llama.cpp (`llama-server`), vLLM, Ollama, Strata, Basalt and a
   generic OpenAI-compatible adapter, external or managed (start, wait, measure, stop).
 - **Reports built for reading and for machines.** `results-short.md` for a one-table summary,
@@ -133,6 +147,8 @@ Other entry points:
 ```bash
 ctxbench --config config.example.yaml --only-context 128K   # one prompt length
 ctxbench --config config.example.yaml --niah-only           # retention probe only
+ctxbench --config config.example.yaml --warm-cache --only-context 32K   # prompt-cache reuse
+ctxbench --config config.example.yaml --multi-turn --only-context 8K    # growing conversation
 ctxbench --list-backends                                    # adapters, endpoints, managed support
 ctxbench --compare results/run-a/results.json results/run-b/results.json \
         --labels "strata qwen4" "llama.cpp qwen3" -o results/compare
@@ -166,6 +182,7 @@ standard deviation (`n-1`), min and max over the successful measured repetitions
 | Metric | Definition |
 |---|---|
 | `prompt_tokens` / `prompt_len_error` | Prompt tokens **reported by the backend** (usage field) and the difference to the target length. `abs(error) <= 1` is expected; a negative error means the runtime silently truncated the prompt (`truncated: true`). |
+| `prompt_target_tokens` / `clamped` | Effective prompt target after the window clamp and whether it differs from the requested context length; `reserved_tokens` is the response length held back, `clamped_by_tokens` the difference to the requested length. |
 | `ttft_s` | Time to first token: client-observed time from request send to the first streamed token of the answer. Includes HTTP and queueing overhead, which is why the server-reported prefill time is reported separately. |
 | `prefill_s` / `prefill_tps` | Server-reported prompt-evaluation time and tokens (`timings.prompt_ms` / `prompt_n`, cached tokens excluded) when the backend reports it, otherwise TTFT-based. `prefill_source` says `server` or `client`. |
 | `decode_s` / `decode_tps` | Server-reported generation time with completion tokens when available, otherwise the interval between the first and last streamed token with `completion_tokens - 1` tokens. `decode_source` says `server` or `client`. |
@@ -211,6 +228,54 @@ How to read it:
 ctxbench --config config.example.yaml --no-niah          # performance only
 ctxbench --config config.example.yaml --niah-only        # retention probe only
 ```
+
+## Warm-cache mode
+
+Real agent workloads reuse a large prefix; what matters there is how long the runtime needs when the
+prompt is already in its cache. `--warm-cache` measures exactly that:
+
+- per context one **cold** request (unique salt, cache-busted like a normal measurement) followed by
+  `warm.repetitions` **identical warm** request(s) with the same prompt text;
+- the table reports cold TTFT, warm TTFT, TTFT speedup, cached tokens as reported by the backend,
+  evaluated (uncached) tokens, warm prefill/decode throughput and TTC;
+- the runtime decides whether it caches. llama.cpp needs `cache_prompt: true` (the adapter sends it
+  in this mode), vLLM needs `--enable-prefix-caching` on its server, Strata caches prompt prefixes on
+  its own. If a backend reports no cache hits, `cached_tokens` stays 0 or `null` and the table says so.
+
+```bash
+ctxbench --config config.example.yaml --warm-cache --only-context 32K
+```
+
+Warm-cache runs use their own run directory (the mode is part of the config fingerprint), their own
+checkpoint record kind (`warm`) and their own `results.json` section (`warm`).
+
+Live check on the reference machine (Strata, 8K): cold TTFT 2.00 s, warm TTFT 0.049 s (40.8x),
+8,187 of 8,192 tokens reported cached; results in `docs/reference/warm-cache-smoke/`.
+
+## Multi-turn mode
+
+`--multi-turn` runs one growing conversation and measures every turn:
+
+- turn 1 sends a system message plus an initial context block of `multiturn.start_tokens` nominal
+  tokens; each further turn appends the model's previous answer and `multiturn.turn_tokens` new
+  tokens of user content, then asks for `multiturn.max_tokens` new tokens;
+- per turn the report records context tokens (as reported by the backend), the delta to the previous
+  turn, TTFT, cached tokens, evaluated tokens, prefill/decode throughput and TTC;
+- multi-turn lengths are nominal (the chat template wraps every message); the per-turn prompt token
+  count comes from the backend usage field, not from a target;
+- the conversation is rebuilt from the checkpoint on resume: the base block and the per-turn blocks
+  are derived from the run nonce, and assistant replies are stored in the turn records.
+
+```bash
+ctxbench --config config.example.yaml --multi-turn --only-context 8K
+```
+
+The adapter must support an explicit chat message list (`strata`, `llamacpp`, `vllm`, `basalt`,
+`openai` and `mock` do; `ollama` does not implement it and records a classified `invalid_request`).
+
+Live check on the reference machine (Strata, 6 turns): context 2,062 to 5,207 tokens, TTFT 1.04 s at
+turn 1 then 0.40 s with 2,189 to 4,705 cached tokens per turn; results in
+`docs/reference/multiturn-smoke/`.
 
 ## Backends
 
@@ -289,6 +354,9 @@ ctxbench [--config FILE] [options]        # identical to: python bench.py [optio
 | `--manage` / `--no-manage` | Start/stop the server, or use an external one |
 | `--quick` | 1K/8K/32K, one repetition |
 | `--niah-only` / `--no-niah` | Retention probe only / performance only |
+| `--warm-cache` | Warm-cache mode: one cold request per context, then identical warm request(s) |
+| `--multi-turn` | Multi-turn mode: one growing conversation, every turn measured |
+| `--no-clamp` | Disable the window clamp and send the requested length as prompt (raw behaviour) |
 | `--output-dir DIR`, `--name NAME`, `--fresh` | Result directory, run name, archive an existing run directory |
 | `--strict` | Exit with code 1 if any point failed |
 | `--dry-run` | Print the plan (requests, run directory, fingerprint) and exit |
@@ -311,6 +379,14 @@ configuration error.
   calibrated with two 1-token probe requests at different content sizes and checked for consistency.
   Every run still records the backend-reported `prompt_tokens` and `prompt_len_error`; the report
   tables show those.
+- **Window clamp.** With `run.clamp_to_window: true` (default) the prompt target of a point is
+  `min(context, context_limit - decode_tokens)` and a NIAH trial reserves `niah.max_tokens`, minus
+  the backend's context slack (8 tokens for Strata, reported as `context_slack_tokens` in the backend
+  profile) and a 2-token rounding margin, so the response always fits. A 1M point on a 1M-token window measures 1,048,438 prompt tokens plus a
+  128-token response; the report marks clamped points with `*` and names requested and effective
+  length in a footnote and in the key findings. `--no-clamp` / `run.clamp_to_window: false` restores
+  the raw behaviour (a full-window prompt is rejected with `context_overflow` by runtimes that never
+  truncate).
 - **Cache busting.** Every request starts with a unique salt derived from the seed, a per-run nonce,
   context, decode length, phase and repetition (`blake2b(seed:nonce:context:decode:phase:rep)`); the
   nonce is stored in the run metadata. A fresh run draws a new nonce, so re-running the same config
@@ -360,7 +436,7 @@ results/<name>/
   results.md         standard report with charts, methodology, system profile, timing
   results-full.md    everything: per-point statistics, every run, every NIAH trial, configuration
   report.md          alias, identical to results.md
-  results.json       full results document (meta, timing, config, system, backend, methodology, points, niah, aggregates)
+  results.json       full results document (meta, timing, config, system, backend, methodology, points, niah, warm, multiturn, aggregates)
   runs.csv           one row per run (warm-up and measured, successful and failed)
   summary.csv        one row per point (medians, success rate)
   niah.csv / niah.json   NIAH trials and aggregates
@@ -389,7 +465,8 @@ are rebuilt (first request start to last request end, marked `derived: true`).
 - `results.md` — key findings, system profile, backend/model/context-limit details, methodology,
   Timing section, the context × (TTFT, prefill, decode, decode-vs-baseline, TTC, VRAM, RAM, success,
   block time) table, optional response-length table, context-retention/truncation checks, failures,
-  NIAH tables, KV cache estimate, charts, notes and the file list.
+  NIAH tables, warm-cache and multi-turn tables when those modes ran, KV cache estimate, charts, notes
+  and the file list.
 - `results-full.md` — all of the above plus per-point statistics (n, median, p95, std, min, max for
   every field), every warm-up and measured run, every NIAH trial, calibration probes and the
   configuration dump.
@@ -442,14 +519,36 @@ in [`docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl/`](docs/reference/strata-qwe
 | 1M | – | – | – | – | 7.0 s | failed: `context_overflow` |
 
 Prompt-length error was 0 at every measured point; decode retention at 512K is 73% of the 1K
-baseline; NIAH 50/50. The 1M point cannot succeed on a model whose context window is exactly
-1,048,576 tokens: the target prompt fills the whole window and Strata rejects the request
-("prompt (1048576 tokens) leaves no room to answer in the context (1048576); requests are never
-truncated") instead of truncating. That is recorded as `context_overflow` and the sweep continues.
-The largest testable prompt for a window is `context_limit - decode_tokens`.
+baseline; NIAH 50/50. This sweep was recorded before the window clamp existed: the 1M point sent a
+full-window prompt and was rejected (`context_overflow`: the prompt filled the window, so no room was
+left for the answer). That is a property of the runtime's capacity check, not a memory limit.
 
 ![TTFT vs context length](docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl/charts/ttft.png)
 ![NIAH accuracy heatmap](docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl/charts/niah_heatmap.png)
+
+### 1M point with the window clamp
+
+Same machine, config from `config.example.yaml` with `run.contexts: ["1M"]`, `run.repetitions: 1`,
+`niah.positions: [0.5]` (one warm-up, one measured request, one NIAH trial; 3 requests, 24 min;
+artifacts in [`docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl-1m-test/`](docs/reference/strata-qwen4-35b-a3b-ud-q4_k_xl-1m-test/)):
+
+| Prompt target | Reported prompt tokens | TTFT s | Prefill tok/s | Decode tok/s | TTC s | Peak VRAM MB | NIAH at 50% depth |
+|---|---|---|---|---|---|---|---|
+| 1,048,438 | 1,048,438 | 484.28 | 2,167 | 81.9 | 485.81 | 21,194 | PASS (1/1) |
+
+The clamp reserved 128 tokens for the response, 8 tokens of Strata context slack and a 2-token
+rounding margin (1,048,576 - 138 = 1,048,438). The 1M point works: prefill 2,167 tok/s (86% of the
+512K figure), decode 81.9 tok/s (66% of the 1K baseline), NIAH at 50% depth passed. No OOM occurred,
+so the earlier 1M failure was arithmetic (full window leaves no room for an answer), not memory.
+
+### Live checks of the optional modes
+
+- Warm cache (Strata, 8K, `--warm-cache`): cold TTFT 2.00 s, warm TTFT 0.049 s (40.8x), 8,187 of
+  8,192 tokens reported cached, 5 tokens evaluated; artifacts in
+  [`docs/reference/warm-cache-smoke/`](docs/reference/warm-cache-smoke/).
+- Multi-turn (Strata, `--multi-turn`, 6 turns): context 2,062 to 5,207 tokens; TTFT 1.04 s at turn 1,
+  0.40 s from turn 2 on with 2,189 to 4,705 cached tokens; artifacts in
+  [`docs/reference/multiturn-smoke/`](docs/reference/multiturn-smoke/).
 
 ## Interpretation guide
 
@@ -519,10 +618,13 @@ The largest testable prompt for a window is `context_limit - decode_tokens`.
 10. **llama.cpp** is driven via `llama-server` (HTTP, external or managed), not `llama-bench`:
     llama-bench cannot express exact prompt lengths per test or NIAH, so its numbers would not be
     comparable with the other backends.
-11. **The prompt must leave room for the completion.** A prompt target equal to the model's context
-    window is rejected by runtimes that do not truncate (Strata: "prompt (1048576 tokens) leaves no
-    room to answer in the context (1048576)"). The benchmark records that as `context_overflow` and
-    continues; the largest testable prompt is `context_limit - decode_tokens`.
+11. **The prompt must leave room for the completion.** With the default window clamp the prompt target
+    of a point is `min(context, context_limit - decode_tokens)`, minus the backend context slack
+    (8 for Strata) and a 2-token rounding margin (1,048,438 for a 1M window and a 128-token
+    response), and a NIAH trial leaves `niah.max_tokens` free the same way, so a point that requests
+    the whole window is still measured. Without the clamp such a prompt is rejected by runtimes that do
+    not truncate (Strata: "prompt (1048576 tokens) leaves no room to answer in the context
+    (1048576)"); the benchmark records that as `context_overflow` and continues.
 12. **NIAH is a retention probe.** Passing it shows the context was retained; it says nothing about
     reasoning, summarisation or answer quality over long inputs.
 
@@ -533,13 +635,14 @@ The largest testable prompt for a window is `context_limit - decode_tokens`.
 .venv/bin/ruff check ctxbench tests bench.py --select E,F,W --ignore E501
 ```
 
-The suite (122 tests, no GPU and no backend required) covers statistics, the prompt builder (exact
+The suite (130 tests, no GPU and no backend required) covers statistics, the prompt builder (exact
 token counts with a toy tokenizer, salt behaviour, NIAH needle placement), NIAH scoring,
 configuration parsing and mode flags, error classification, the result store (checkpoint, resume,
 aggregation, CSV), the OpenAI-compatible HTTP backend against a local stub server (streaming, usage,
 timings, fallback paths), the Strata tokenizer call shape, and end-to-end runner behaviour with the
 mock backend (warm-up/statistics, OOM and context-overflow recording, skip-larger, SIGINT-style
-interruption and resume, reports and chart artifacts, comparison mode).
+interruption and resume, reports and chart artifacts, comparison mode, the window clamp
+including backend slack, warm-cache mode and multi-turn mode).
 
 Project layout:
 

@@ -68,6 +68,7 @@ Server arguments (observed):
 - **Time to completion (TTC)**: client-observed request start to final streamed chunk.
 - **System sampling**: every 0.05 s (~20.0 Hz); peak values are the maximum over samples taken during the request, baseline is the first sample before the request.
 - **Failures**: errors are classified (OOM, context overflow, timeout, server crash, ...) and recorded; a failed point never aborts the sweep.
+- **Window clamp**: off - disabled: the requested context length is used as prompt target
 
 ## Timing
 
@@ -95,17 +96,17 @@ Scope: derived from the run records' start timestamps and TTC values (first requ
 
 | Context | Prompt tokens | TTFT median (p95) s | Prefill tok/s | Decode tok/s | Decode vs baseline | TTC s | Peak VRAM MB | Peak host RAM MB | Success | Block time |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1K | 1,024 / 1,024 | 0.47 (0.48) | 2,240 | 124.9 | 100% | 1.49 | 20,909 | 44,943 | 100% (5/5) | 13.6 s |
-| 2K | 2,048 / 2,048 | 0.69 (0.73) | 3,045 | 131.8 | 106% | 1.65 | 20,930 | 44,958 | 100% (5/5) | 14.8 s |
-| 4K | 4,096 / 4,096 | 1.04 (1.08) | 3,991 | 121.5 | 97% | 2.08 | 20,975 | 45,135 | 100% (5/5) | 19.1 s |
-| 8K | 8,192 / 8,192 | 1.92 (1.93) | 4,301 | 134.4 | 108% | 2.87 | 20,969 | 44,961 | 100% (5/5) | 29.0 s |
-| 16K | 16,384 / 16,384 | 3.73 (6.98) | 4,417 | 128.8 | 103% | 4.74 | 20,962 | 45,060 | 100% (5/5) | 54.8 s |
-| 32K | 32,768 / 32,768 | 7.39 (14.19) | 4,456 | 109.0 | 87% | 8.55 | 20,938 | 45,435 | 100% (5/5) | 2 min 25 s |
-| 64K | 65,536 / 65,536 | 14.92 (15.00) | 4,406 | 102.2 | 82% | 16.09 | 20,937 | 48,237 | 100% (5/5) | 4 min 16 s |
-| 128K | 131,072 / 131,072 | 31.54 (32.02) | 4,165 | 101.7 | 81% | 32.80 | 20,941 | 50,840 | 100% (5/5) | 6 min 40 s |
-| 256K | 262,144 / 262,144 | 79.20 (85.61) | 3,315 | 103.1 | 83% | 80.56 | 20,994 | 53,842 | 100% (5/5) | 14 min 26 s |
-| 512K | 524,288 / 524,288 | 208.52 (220.29) | 2,517 | 91.1 | 73% | 209.88 | 21,190 | 58,708 | 100% (5/5) | 37 min 47 s |
-| 1M | - / 1,048,576 | - | - | - | - | - | - | - | 0% (0/5) | 7.0 s |
+| 1K | 1,024 / 1024 | 0.47 (0.48) | 2,240 | 124.9 | 100% | 1.49 | 20,909 | 44,943 | 100% (5/5) | 13.6 s |
+| 2K | 2,048 / 2048 | 0.69 (0.73) | 3,045 | 131.8 | 106% | 1.65 | 20,930 | 44,958 | 100% (5/5) | 14.8 s |
+| 4K | 4,096 / 4096 | 1.04 (1.08) | 3,991 | 121.5 | 97% | 2.08 | 20,975 | 45,135 | 100% (5/5) | 19.1 s |
+| 8K | 8,192 / 8192 | 1.92 (1.93) | 4,301 | 134.4 | 108% | 2.87 | 20,969 | 44,961 | 100% (5/5) | 29.0 s |
+| 16K | 16,384 / 16384 | 3.73 (6.98) | 4,417 | 128.8 | 103% | 4.74 | 20,962 | 45,060 | 100% (5/5) | 54.8 s |
+| 32K | 32,768 / 32768 | 7.39 (14.19) | 4,456 | 109.0 | 87% | 8.55 | 20,938 | 45,435 | 100% (5/5) | 2 min 25 s |
+| 64K | 65,536 / 65536 | 14.92 (15.00) | 4,406 | 102.2 | 82% | 16.09 | 20,937 | 48,237 | 100% (5/5) | 4 min 16 s |
+| 128K | 131,072 / 131072 | 31.54 (32.02) | 4,165 | 101.7 | 81% | 32.80 | 20,941 | 50,840 | 100% (5/5) | 6 min 40 s |
+| 256K | 262,144 / 262144 | 79.20 (85.61) | 3,315 | 103.1 | 83% | 80.56 | 20,994 | 53,842 | 100% (5/5) | 14 min 26 s |
+| 512K | 524,288 / 524288 | 208.52 (220.29) | 2,517 | 91.1 | 73% | 209.88 | 21,190 | 58,708 | 100% (5/5) | 37 min 47 s |
+| 1M | - / 1048576 | - | - | - | - | - | - | - | 0% (0/5) | 7.0 s |
 
 ## Context retention and truncation checks
 
@@ -201,7 +202,7 @@ KV bytes per token: not available - KV parameters unknown (set backend.model_inf
 - `results-short.md` - compact results table, key findings and total benchmark time
 - `results.md` - the standard report (identical copy: `report.md`)
 - `results-full.md` - this file: per-point statistics, every run, every NIAH trial, configuration
-- `results.json` - full results document (metadata, timing, points, stats, NIAH, aggregates)
+- `results.json` - full results document (metadata, timing, points, stats, NIAH, warm cache, multi-turn, aggregates)
 - `runs.csv` - one row per run (warm-up and measured, including failures)
 - `summary.csv` - one row per measurement point (medians, success rate)
 - `niah.csv` / `niah.json` - NIAH trials and aggregates

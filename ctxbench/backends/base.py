@@ -166,6 +166,9 @@ class Backend(ABC):
         self._managed = None  # set by subclasses that spawn a server
         self.log_dir = Path(log_dir) if log_dir else Path(run_cfg.output_dir) / "server-logs"
         self.notes: list[str] = []
+        # Set by the runner for warm-cache mode: adapters that support a request-level
+        # prompt-cache switch (llama.cpp cache_prompt) enable it while this is true.
+        self.cache_prompt: bool | None = None
         # One HTTP session per backend; subclasses add auth/accept headers.
         import requests
 
@@ -249,6 +252,22 @@ class Backend(ABC):
         ignore_eos: bool,
     ) -> GenerationResult:
         """Run one streaming chat/completion request and return measured timings."""
+
+    def generate_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int,
+        temperature: float,
+        seed: int,
+        ignore_eos: bool,
+    ) -> GenerationResult:
+        """Run one streaming chat request with an explicit message list (multi-turn mode)."""
+        from ..errors import RequestFailed
+
+        raise RequestFailed(
+            f"backend '{self.name}' does not support multi-turn chat requests", "invalid_request"
+        )
 
     # ------------------------------------------------------------------ introspection
     def profile(self) -> dict[str, Any]:

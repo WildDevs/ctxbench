@@ -248,6 +248,8 @@ class ResultStore:
         """Aggregate checkpoint entries into the results document."""
         runs = [e for e in self.entries if e.get("kind") == "run"]
         niah_trials = [e for e in self.entries if e.get("kind") == "niah"]
+        warm_records = [e for e in self.entries if e.get("kind") == "warm"]
+        turn_records = [e for e in self.entries if e.get("kind") == "turn"]
         planned_reps = int(self.cfg.run.repetitions)
         context_timing = self._build_context_timing(runs, niah_trials)
         timing_map = {row["context_tokens"]: row for row in context_timing}
@@ -295,6 +297,18 @@ class ResultStore:
             else:
                 status = "pending"
             prompt_len_errors = [abs(r["prompt_len_error"]) for r in ok_runs if r.get("prompt_len_error") is not None]
+            target_vals = [
+                r.get("prompt_tokens_target")
+                for r in ok_runs + measured + warmups
+                if r.get("prompt_tokens_target") is not None
+            ]
+            prompt_target = target_vals[0] if target_vals else None
+            slack_vals = [
+                r.get("context_slack_tokens")
+                for r in ok_runs + measured + warmups
+                if r.get("context_slack_tokens") is not None
+            ]
+            context_slack = slack_vals[0] if slack_vals else 0
             points.append(
                 {
                     "point_id": pid,
@@ -319,6 +333,11 @@ class ResultStore:
                     "runs_with_prompt_len": len(prompt_len_errors),
                     "truncated_any": any(bool(r.get("truncated")) for r in ok_runs),
                     "decode_ratio_vs_baseline": None,
+                    "prompt_target_tokens": prompt_target,
+                    "clamped": bool(prompt_target is not None and prompt_target != ctx),
+                    "reserved_tokens": decode if (prompt_target is not None and prompt_target != ctx) else 0,
+                    "context_slack_tokens": int(context_slack or 0),
+                    "clamped_by_tokens": (ctx - int(prompt_target)) if (prompt_target is not None and prompt_target != ctx) else 0,
                     "context_total_s": (timing_map.get(ctx) or {}).get("total_s"),
                 }
             )
@@ -370,6 +389,19 @@ class ResultStore:
                 }
                 break
         aggregates["first_failure"] = first_failure
+        aggregates["clamped_points"] = [
+            {
+                "point_id": p["point_id"],
+                "context_tokens": p["context_tokens"],
+                "prompt_target_tokens": p.get("prompt_target_tokens"),
+                "decode_tokens": p["decode_tokens"],
+                "reserved_tokens": p.get("reserved_tokens"),
+                "context_slack_tokens": p.get("context_slack_tokens"),
+                "clamped_by_tokens": p.get("clamped_by_tokens"),
+            }
+            for p in points
+            if p.get("clamped")
+        ]
 
         meta = dict(self.meta)
         timing = meta.get("timing")
@@ -378,7 +410,10 @@ class ResultStore:
             # run records (first request start to last request end), else from the
             # run metadata timestamps.
             derived_total = self._derive_context_timing_from_records(
-                [r for r in runs if r.get("started_at")] + [t for t in niah_trials if t.get("started_at")]
+                [r for r in runs if r.get("started_at")]
+                + [t for t in niah_trials if t.get("started_at")]
+                + [w for w in warm_records if w.get("started_at")]
+                + [t for t in turn_records if t.get("started_at")]
             )
             if derived_total is not None:
                 delta = float(derived_total["total_s"])
@@ -443,6 +478,12 @@ class ResultStore:
             if abs(float(row["position"]) - 1.0) < 1e-6
         }
 
+        warm_doc = self._build_warm(warm_records)
+        multiturn_doc = self._build_multiturn(turn_records)
+        outcome_scores = [p["status"] == "ok" for p in points]
+        outcome_scores += [bool(r.get("ok")) for r in warm_records]
+        outcome_scores += [bool(r.get("ok")) for r in turn_records]
+
         return {
             "schema_version": SCHEMA_VERSION,
             "meta": meta,
@@ -453,10 +494,125 @@ class ResultStore:
             "points": points,
             "context_timing": context_timing,
             "niah": niah_doc,
+            "warm": warm_doc,
+            "multiturn": multiturn_doc,
             "aggregates": aggregates,
             "notes": list(self.meta.get("notes") or []),
             "interrupted": bool(interrupted),
-            "complete": (not interrupted) and all(p["status"] == "ok" for p in points),
+            "complete": (not interrupted) and all(outcome_scores),
+        }
+
+    # ------------------------------------------------------------------ warm cache / multi-turn
+    def _build_warm(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        """Aggregate warm-cache records: cold request vs. identical warm requests per context."""
+        rows: list[dict[str, Any]] = []
+        pairs: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        for r in records:
+            key = (int(r.get("context_tokens") or 0), int(r.get("decode_tokens") or 0))
+            pairs.setdefault(key, []).append(r)
+        fields = (
+            "ttft_s",
+            "prefill_s",
+            "prefill_tps",
+            "decode_s",
+            "decode_tps",
+            "ttc_s",
+            "prompt_tokens",
+            "completion_tokens",
+            "cached_tokens",
+            "vram_peak",
+            "gpu_power_mean",
+        )
+        for (ctx, decode), recs in sorted(pairs.items()):
+            cold = next((r for r in recs if r.get("phase") == "cold"), None) or {}
+            warms = [r for r in recs if r.get("phase") == "warm" and r.get("ok")]
+            stats = {field: summarize([r.get(field) for r in warms]) for field in fields}
+
+            def med(name: str) -> Any:
+                entry = stats.get(name) or {}
+                return entry.get("median")
+
+            prompt = med("prompt_tokens")
+            cached = med("cached_tokens")
+            evaluated = (prompt - cached) if (prompt is not None and cached is not None) else None
+            ttft_cold = cold.get("ttft_s") if cold.get("ok") else None
+            ttft_warm = med("ttft_s")
+            speedup = (
+                round(float(ttft_cold) / float(ttft_warm), 2) if (ttft_cold and ttft_warm) else None
+            )
+            target = cold.get("prompt_tokens_target") or (recs[0].get("prompt_tokens_target") if recs else None)
+            rows.append(
+                {
+                    "context_tokens": ctx,
+                    "context": format_context_len(ctx),
+                    "decode_tokens": decode,
+                    "prompt_target_tokens": target,
+                    "clamped": bool(target is not None and int(target) != ctx),
+                    "cold": {
+                        field: cold.get(field)
+                        for field in ("ok", "ttft_s", "prefill_tps", "decode_tps", "ttc_s", "prompt_tokens",
+                                      "cached_tokens", "error_class", "error_message")
+                    },
+                    "warm": {
+                        "n": len(warms),
+                        "ttft_s": ttft_warm,
+                        "prefill_tps": med("prefill_tps"),
+                        "decode_tps": med("decode_tps"),
+                        "ttc_s": med("ttc_s"),
+                        "prompt_tokens": prompt,
+                        "cached_tokens": cached,
+                        "evaluated_tokens": evaluated,
+                        "vram_peak": med("vram_peak"),
+                        "error_class": next((r.get("error_class") for r in recs if r.get("phase") == "warm" and not r.get("ok")), None),
+                    },
+                    "ttft_speedup": speedup,
+                }
+            )
+        return {
+            "enabled": self.cfg.mode == "warm_cache" or bool(records),
+            "repetitions": int(self.cfg.warm.repetitions),
+            "rows": rows,
+            "records": records,
+        }
+
+    def _build_multiturn(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        """Aggregate multi-turn records: per-turn context size, cache reuse and timings."""
+        turns: list[dict[str, Any]] = []
+        prev_prompt: int | None = None
+        for r in sorted(records, key=lambda rec: int(rec.get("turn") or 0)):
+            prompt = r.get("prompt_tokens")
+            cached = r.get("cached_tokens")
+            entry = {
+                "turn": r.get("turn"),
+                "ok": bool(r.get("ok")),
+                "messages": r.get("messages"),
+                "prompt_tokens": prompt,
+                "prompt_delta": (prompt - prev_prompt) if (prompt is not None and prev_prompt is not None) else None,
+                "cached_tokens": cached,
+                "evaluated_tokens": (prompt - cached) if (prompt is not None and cached is not None) else None,
+                "ttft_s": r.get("ttft_s"),
+                "prefill_tps": r.get("prefill_tps"),
+                "decode_tps": r.get("decode_tps"),
+                "ttc_s": r.get("ttc_s"),
+                "completion_tokens": r.get("completion_tokens"),
+                "finish_reason": r.get("finish_reason"),
+                "vram_peak": r.get("vram_peak"),
+                "error_class": r.get("error_class"),
+                "error_message": r.get("error_message"),
+                "assistant_text": r.get("assistant_text"),
+            }
+            turns.append(entry)
+            if prompt is not None:
+                prev_prompt = int(prompt)
+        return {
+            "enabled": self.cfg.mode == "multiturn" or bool(records),
+            "config": {
+                "turns": self.cfg.multiturn.turns,
+                "start_tokens": self.cfg.multiturn.start_tokens,
+                "turn_tokens": self.cfg.multiturn.turn_tokens,
+                "max_tokens": self.cfg.multiturn.max_tokens,
+            },
+            "turns": turns,
         }
 
     # ------------------------------------------------------------------ timing
