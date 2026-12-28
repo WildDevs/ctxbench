@@ -1,0 +1,69 @@
+# ctxbench configuration: Strata desktop app (OpenAI-compatible host :47831 + engine API :18500)
+#
+# Strata loads the model itself and serves it through its host; ctxbench never starts or stops it
+# (manage stays false). The host key is read from ~/.strata/data/state.json (serving.apiKey), the
+# engine key from ~/.strata/data/native-instances/*.json; both can be overridden below.
+# The context limit comes from the engine (/health -> max_context, /v1/models context_length).
+#
+# Run:
+#   ctxbench --config configs/strata.yaml --quick
+#   ctxbench --config configs/strata.yaml --only-context 128K
+#   ctxbench --config configs/strata.yaml --warm-cache --only-context 32K
+#   ctxbench --config configs/strata.yaml --multi-turn
+#
+# Notes:
+# - extra_body.reasoning_effort: none disables thinking, so the decode length stays controllable.
+# - Strata rejects prompt + max_tokens + 8 > context (its host keeps an 8-token slack). The window
+#   clamp reserves that automatically plus a 2-token rounding margin, so the 1M point on a 1M
+#   window is measured with 1,048,438 prompt tokens (128 decode + 8 slack + 2 margin held back).
+# - KV cache type (e.g. --kv int8) is read from the engine command line and reported.
+
+run:
+  name: null                  # null: run name from the config fingerprint (re-running resumes)
+  output_dir: results
+  contexts: ["1K", "2K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "512K", "1M"]
+  repetitions: 5
+  warmup: 1                   # discarded warm-up per point
+  decode_tokens: [1000]       # stable decode window; 128 is enough for a smoke test
+  order: ascending
+  seed: 42
+  temperature: 0.0
+  timeout_s: 1800             # raise for 512K/1M on slow hardware (e.g. 3600)
+  cache_busting: salt         # unique leading salt per request (cold prefill)
+  task_prompt: "Explain, step by step, how to design a token-bucket rate limiter for a public REST API. Cover the data model, the algorithm, edge cases and the trade-offs versus a sliding-window limiter."
+  ignore_eos: true
+  preflight: true
+  sample_interval_s: 0.05
+  clamp_to_window: true       # prompt = min(context, limit - decode - slack - margin)
+  early_stop_retries: 2
+  log_level: INFO
+  log_file: null
+
+niah:
+  enabled: true
+  positions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  max_tokens: 64
+  repetitions: 1
+  passphrase: null
+
+backend:
+  name: strata
+  model: qwen4-35b-a3b-ud-q4_k_xl
+  base_url: null              # default: http://127.0.0.1:47831/v1 (host, OpenAI-compatible)
+  engine_url: null            # default: http://127.0.0.1:18500 (engine: /health, /v1/tokenize)
+  api_key: null               # host key; if null it is read from ~/.strata/data/state.json serving.apiKey
+  api_key_env: null           # or name an environment variable holding the key
+  quantization: "UD-Q4_K_XL trunk, KV cache int8"
+  native_context: null        # set if you know the model's native window (documents RoPE/YaRN use)
+  rope_scaling: null          # e.g. "none", "yarn x4", "linear 2.0" - recorded in the report
+  extra_body:
+    reasoning_effort: none    # disables thinking so decode length is controllable
+  manage: false               # Strata is started by its desktop app
+  command: null
+  server_args: []
+  ready_timeout_s: 900
+  model_info: null            # optional KV estimate, e.g. {layers: 40, kv_heads: 8, head_dim: 128, kv_bytes: 1, kv_dtype: int8}
+  options: {}                 # strata: state_path, native_instances_dir (defaults ~/.strata/data/...), engine_process_lookup
+
+system:
+  gpu_index: null

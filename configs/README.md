@@ -1,6 +1,8 @@
 # Example configurations per backend
 
-Ready-made, standalone configurations for every ctxbench backend. Each file carries the same
+Ready-made, standalone configurations for every ctxbench backend. `config.example.yaml` at the
+repo root is the same Strata configuration as `configs/strata.yaml` (it stays the default when no
+`--config` is given). Each file carries the same
 `run`/`niah` block (5 repetitions, `decode_tokens: [1000]`, the fixed `task_prompt`, the window
 clamp on) and a backend section with the right endpoint, model placeholder and lifecycle flags.
 All files load cleanly and print a plan with `--dry-run`:
@@ -13,6 +15,7 @@ ctxbench --config configs/ollama.yaml                  # the configured sweep
 
 | File | Backend | Default endpoint | Managed | Model placeholder | Notes |
 |---|---|---|---|---|---|
+| `strata.yaml` | `strata` | `http://127.0.0.1:47831/v1` (engine `:18500`) | no (desktop app) | `qwen4-35b-a3b-ud-q4_k_xl` | Strata desktop app; host key auto-read from `~/.strata/data/state.json`; `reasoning_effort: none`; its 8-token context slack is handled by the clamp |
 | `ollama.yaml` | `ollama` | `http://127.0.0.1:11434` | optional (`["ollama","serve"]`) | `qwen3:8b` | native `/api/chat`; no tokenizer endpoint (prompt lengths fitted by observation, `prompt_len_error` reported), no `ignore_eos`, `num_ctx` bucket per point |
 | `llamacpp.yaml` | `llamacpp` | `http://127.0.0.1:8080/v1` | yes (`llama-server`) | `/models/qwen3-8b-Q4_K_M.gguf` | cold sweep sends `cache_prompt: false`, `--warm-cache` sends `true`; restart per context bucket; add `--flash-attn on`, `-ngl 99` |
 | `vllm.yaml` | `vllm` | `http://127.0.0.1:8000/v1` | yes (`vllm serve`) | `Qwen/Qwen3-8B` | `--no-enable-prefix-caching` keeps cold prefills cold; for `--warm-cache` enable prefix caching instead |
